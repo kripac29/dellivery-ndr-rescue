@@ -16,6 +16,7 @@
 import app from '../app.js';
 import { config } from '../config/env.js';
 import { googleSheetsService } from '../services/googleSheets.js';
+import { authService } from '../services/authService.js';
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 function maskId(id) {
@@ -148,7 +149,10 @@ sep();
 console.log('STEP 4 — Verify order via /api/orders');
 sep();
 
-const ordersRes = await fetch(`${BASE}/api/orders`);
+const adminToken = authService.generateToken();
+const ordersRes = await fetch(`${BASE}/api/orders`, {
+  headers: { 'Authorization': `Bearer ${adminToken}` }
+});
 const ordersData = await ordersRes.json();
 const orders = ordersData.orders ?? ordersData;
 const found = Array.isArray(orders) && orders.find(o => o.id === orderId);

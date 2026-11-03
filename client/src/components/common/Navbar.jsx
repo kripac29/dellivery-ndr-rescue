@@ -1,7 +1,7 @@
 import React from 'react';
-import { MessageSquare, LayoutDashboard, Terminal, CheckCircle2 } from 'lucide-react';
+import { MessageSquare, LayoutDashboard, Terminal, CheckCircle2, ShieldCheck, LogOut, Lock } from 'lucide-react';
 
-export default function Navbar({ activeTab, setActiveTab, serverHealth }) {
+export default function Navbar({ activeTab, setActiveTab, serverHealth, adminUser, onLogout, onOpenLogin }) {
   return (
     <header className="navbar">
       <div className="nav-brand">
@@ -29,6 +29,7 @@ export default function Navbar({ activeTab, setActiveTab, serverHealth }) {
         >
           <LayoutDashboard size={16} />
           <span>Order Dashboard</span>
+          {!adminUser && <Lock size={12} className="tab-lock-icon" />}
         </button>
 
         <button
@@ -37,6 +38,7 @@ export default function Navbar({ activeTab, setActiveTab, serverHealth }) {
         >
           <Terminal size={16} />
           <span>Webhook Inspector</span>
+          {!adminUser && <Lock size={12} className="tab-lock-icon" />}
         </button>
       </nav>
 
@@ -45,6 +47,24 @@ export default function Navbar({ activeTab, setActiveTab, serverHealth }) {
           <CheckCircle2 size={13} color="#10b981" />
           <span>{serverHealth?.integrations?.metaWhatsApp?.mode || 'LOCAL SIMULATOR'}</span>
         </div>
+
+        {adminUser ? (
+          <div className="admin-session-controls">
+            <div className="badge-admin" title="Signed in as Administrator">
+              <ShieldCheck size={13} color="#10b981" />
+              <span>Admin: {adminUser.username}</span>
+            </div>
+            <button className="btn-nav-logout" onClick={onLogout} title="Log out of admin">
+              <LogOut size={13} />
+              <span>Logout</span>
+            </button>
+          </div>
+        ) : (
+          <button className="btn-nav-login" onClick={onOpenLogin} title="Admin login">
+            <Lock size={13} />
+            <span>Admin Login</span>
+          </button>
+        )}
       </div>
     </header>
   );
