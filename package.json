@@ -1,0 +1,21 @@
+{
+  "name": "wa-shop-root",
+  "version": "1.0.0",
+  "private": true,
+  "description": "WA.Shop - WhatsApp E-commerce Automation Assistant",
+  "scripts": {
+    "server": "npm --prefix server run dev",
+    "client": "npm --prefix client run dev",
+    "test": "npm --prefix server test",
+    "build": "npm --prefix client run build"
+  },
+  "keywords": [
+    "whatsapp",
+    "e-commerce",
+    "automation",
+    "chatbot",
+    "webhook"
+  ],
+  "author": "",
+  "license": "MIT"
+}

@@ -1,0 +1,68 @@
+[
+  {
+    "id": "prod_1",
+    "number": 1,
+    "name": "Aura Pro Wireless Earbuds",
+    "category": "Audio",
+    "price": 49.99,
+    "currency": "USD",
+    "stock": 25,
+    "description": "Active noise cancelling with 32-hour battery life and fast USB-C charging.",
+    "sku": "AURA-EAR-01"
+  },
+  {
+    "id": "prod_2",
+    "number": 2,
+    "name": "Veloce Smart Fitness Watch",
+    "category": "Wearables",
+    "price": 79.99,
+    "currency": "USD",
+    "stock": 15,
+    "description": "AMOLED touch display, heart rate & SpO2 tracking, 5ATM water resistant.",
+    "sku": "VELO-WAT-02"
+  },
+  {
+    "id": "prod_3",
+    "number": 3,
+    "name": "Barista Pour-Over Coffee Brewer",
+    "category": "Home & Kitchen",
+    "price": 34.50,
+    "currency": "USD",
+    "stock": 30,
+    "description": "Borosilicate glass carafe with permanent stainless steel reusable mesh filter.",
+    "sku": "BARI-POUR-03"
+  },
+  {
+    "id": "prod_4",
+    "number": 4,
+    "name": "KeyCraft Mechanical Keyboard",
+    "category": "Computer Accessories",
+    "price": 89.00,
+    "currency": "USD",
+    "stock": 8,
+    "description": "75% compact layout, hot-swappable brown switches with RGB backlighting.",
+    "sku": "KEY-MECH-04"
+  },
+  {
+    "id": "prod_5",
+    "number": 5,
+    "name": "Nomad Vintage Leather Backpack",
+    "category": "Bags & Travel",
+    "price": 65.00,
+    "currency": "USD",
+    "stock": 12,
+    "description": "Full-grain water-resistant canvas and leather, fits up to 16-inch laptops.",
+    "sku": "NOM-PACK-05"
+  },
+  {
+    "id": "prod_6",
+    "number": 6,
+    "name": "HydraLite Insulated Thermal Bottle",
+    "category": "Lifestyle",
+    "price": 24.00,
+    "currency": "USD",
+    "stock": 40,
+    "description": "Double-wall vacuum insulation keeps liquids cold for 24h or hot for 12h.",
+    "sku": "HYD-BTL-06"
+  }
+]
