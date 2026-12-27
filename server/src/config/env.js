@@ -54,6 +54,31 @@ export function validateProductionConfig(env = process.env) {
     errors.push('FRONTEND_URL is required in production for CORS restriction.');
   }
 
+  const tmsMode = env.TMS_MODE || 'mock';
+  if (!['mock', 'live'].includes(tmsMode)) {
+    errors.push('TMS_MODE must be either "mock" or "live".');
+  }
+  if (tmsMode === 'live' && (!env.TMS_API_KEY || env.TMS_API_KEY.trim() === '')) {
+    errors.push('TMS_API_KEY is required when TMS_MODE is "live".');
+  }
+
+  if (env.TMS_BASE_URL && env.TMS_BASE_URL.trim() !== '') {
+    try {
+      const tmsUrl = new URL(env.TMS_BASE_URL);
+      if (!['http:', 'https:'].includes(tmsUrl.protocol)) {
+        errors.push('TMS_BASE_URL must use HTTP or HTTPS.');
+      }
+    } catch {
+      errors.push('TMS_BASE_URL must be a valid absolute URL.');
+    }
+  }
+
+  const metaConfigured = ['META_APP_SECRET', 'META_ACCESS_TOKEN', 'META_PHONE_NUMBER_ID']
+    .some((name) => env[name] && env[name].trim() !== '');
+  if (metaConfigured && (!env.META_VERIFY_TOKEN || env.META_VERIFY_TOKEN.trim() === '')) {
+    errors.push('META_VERIFY_TOKEN is required when Meta webhook credentials are configured.');
+  }
+
   if (errors.length > 0) {
     const errorMsg = `[FATAL] Production Configuration Error:\n- ${errors.join('\n- ')}`;
     throw new Error(errorMsg);
@@ -72,7 +97,7 @@ export const config = {
   port: parseInt(process.env.PORT, 10) || 5000,
   frontendUrl: process.env.FRONTEND_URL || '',
   meta: {
-    verifyToken: process.env.META_VERIFY_TOKEN || 'wa_shop_verify_secret_token_123',
+    verifyToken: process.env.META_VERIFY_TOKEN || (isProduction ? '' : 'wa_shop_verify_secret_token_123'),
     appSecret: process.env.META_APP_SECRET || '',
     accessToken: process.env.META_ACCESS_TOKEN || '',
     phoneNumberId: process.env.META_PHONE_NUMBER_ID || '',

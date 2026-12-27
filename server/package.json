@@ -9,7 +9,11 @@
     "dev": "node --watch --watch-path=src --watch-path=.env src/index.js",
     "test": "node --test --test-concurrency=1 src/tests/*.test.js"
   },
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
+    "@google/genai": "^3.12.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

@@ -262,6 +262,54 @@ describe('Security Fixes: Hardened JWT, Production Config, Rate Limiting & CORS'
       FRONTEND_URL: 'https://wa-shop.vercel.app'
     });
     assert.equal(validProd.valid, true);
+
+    assert.throws(() => validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      TMS_MODE: 'live'
+    }), /TMS_API_KEY is required/i);
+
+    assert.throws(() => validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      TMS_MODE: 'invalid'
+    }), /TMS_MODE must be either/i);
+
+    assert.throws(() => validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      TMS_BASE_URL: 'not-a-url'
+    }), /TMS_BASE_URL must be a valid absolute URL/i);
+
+    assert.throws(() => validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      META_APP_SECRET: 'configured'
+    }), /META_VERIFY_TOKEN is required/i);
+
+    const validLiveTms = validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      TMS_MODE: 'live',
+      TMS_API_KEY: 'test-only-tms-key',
+      TMS_BASE_URL: 'https://tms.example'
+    });
+    assert.equal(validLiveTms.valid, true);
   });
 
   // 11. Rate Limiting on /api/admin/login

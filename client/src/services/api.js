@@ -4,8 +4,12 @@
  * and secure Bearer token authentication for admin endpoints.
  */
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 const ADMIN_TOKEN_KEY = 'wa_shop_admin_token';
+
+export function apiUrl(path) {
+  return `${API_BASE}${path.startsWith('/') ? path : `/${path}`}`;
+}
 
 // --- Auth Token Utilities ---
 export function getAdminToken() {

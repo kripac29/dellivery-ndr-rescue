@@ -50,16 +50,17 @@ The backend exposes a **Meta-compliant Webhook system** (`GET /webhook` verifica
    * **Interactive Webhook Inspector:** Admin panel to inspect received webhook logs, payload headers, and dispatch test events.
 
 6. **Comprehensive Automated Testing:**
-   * **39 automated tests** with 100% pass rate using Node's native test runner (`node:test`) covering conversational flow, edge cases, signature validation, deduplication, Google Sheets synchronization, JWT hardening, rate limiting, and production CORS enforcement.
+   * **51 automated tests** using Node's native test runner (`node:test`) covering backend workflows, integrations, and frontend dashboard metrics.
 
 ---
 
 ## 🛠️ Tech Stack
 
 * **Frontend:** React 18, Vite, Plain JavaScript (ES Modules), CSS3 (Modern WhatsApp-inspired theme)
-* **Backend:** Node.js (v18+), Express 4, Native `fetch`, Native `node:crypto`, `express-rate-limit`
+* **Backend:** Node.js 22+, Express 4, Native `fetch`, Native `node:crypto`, `express-rate-limit`
 * **Storage:** File-backed Atomic JSON Database (`storage.js`) with ACID-like atomic rename writes and stock protection
 * **Integrations:**
+  * **Google GenAI SDK** (server-side Gemini intent recognition for NDR rescue conversations)
   * **Google Sheets API v4** (RSA-SHA256 JWT auth via Service Account)
   * **Meta WhatsApp Cloud API Adapter** (ready for webhook events and outbound messaging)
 * **Testing:** Node.js native test runner (`node:test` & `node:assert/strict`)
@@ -230,10 +231,13 @@ cp server/.env.example server/.env
 Default development settings in `server/.env.example`:
 ```ini
 PORT=5000
+GEMINI_API_KEY=
 ADMIN_USERNAME=admin
 ADMIN_PASSWORD=admin123
 ADMIN_JWT_SECRET=wa_shop_jwt_secret_dev_key_default_98765
 ```
+
+Gemini intent recognition is optional. To enable it, create a Gemini API key in Google AI Studio and set `GEMINI_API_KEY` in `server/.env` or the backend deployment environment. The server uses `gemini-3.5-flash-lite`; the key is never sent to or bundled into the React client. Without a key, or if Gemini times out or returns invalid output, the existing deterministic conversation handling continues.
 
 > **Note:** Zero external configuration is required for local development! Without third-party credentials, the project runs in complete **Local Simulation Mode** with file-backed persistence and local fallback.
 
@@ -254,41 +258,78 @@ npm run client
 
 Open your browser to **[http://localhost:3000](http://localhost:3000)** to interact with the WhatsApp Simulator and log in to the Admin Dashboard (default: `admin` / `admin123`).
 
+Evaluation conversations retain their messages in memory and expose history at `GET /api/eval/conversations/:id`. Unanswered conversations receive one reminder after `EVAL_REMINDER_DELAY_MS` (default one hour); the reminder is included in conversation history and is not sent as an outbound WhatsApp message.
+
 ---
 
-## 🌐 Production Deployment Configuration
+## 🚀 Deployment Guide (Vercel + Render)
 
-When preparing WA.Shop for public portfolio deployment on **Vercel** (frontend) and **Render** (backend), environment variables are strictly decoupled:
+The simplest hosting setup for this project is **Vercel** for the static React/Vite frontend and **Render** for the long-running Node.js/Express API. The evaluation endpoints remain mounted at `/api/eval` and do not require admin authentication. This guide prepares the project; no deployment has been performed.
 
-### 1. Frontend Environment (Vercel)
-Configured in the Vercel Project Settings > Environment Variables:
+### Before deploying
 
-| Variable | Description | Example Value |
+1. Push the project to a GitHub repository.
+2. Confirm `.env` files and credentials are not committed. The root [`.gitignore`](.gitignore) ignores `.env` and `.env.*` while allowing the example files. Enter real values only in hosting-provider environment settings; never put secrets in Git, the frontend, or a `VITE_*` variable.
+3. Use Node.js **22 or newer** for the backend. The Google GenAI SDK requires Node 22+, and [`server/package.json`](server/package.json) declares that engine requirement.
+
+### Deploy the backend to Render
+
+1. Create a Render **Web Service** from the GitHub repository.
+2. Set **Root Directory** to `server`, **Build Command** to `npm ci`, and **Start Command** to `npm start`. Set the health-check path to `/api/health`.
+3. Add the backend variables from the table below in Render's Environment settings. Render assigns `PORT`; the server listens on that value and uses `5000` only as its local fallback. Do not hardcode a hosting port.
+4. After Vercel provides its deployed origin, set `FRONTEND_URL` in Render to that exact origin (scheme and hostname only, no path), then redeploy the backend so the production CORS allowlist is updated.
+
+### Deploy the frontend to Vercel
+
+1. Import the same GitHub repository as a Vercel project.
+2. Set **Root Directory** to `client`, **Framework Preset** to Vite, **Build Command** to `npm run build`, and **Output Directory** to `dist`. Vercel installs dependencies from `client/package-lock.json`.
+3. Set `VITE_API_BASE_URL` to the Render backend origin, for example `https://your-service.onrender.com` (no trailing slash). This value is public and compiled into the frontend; it must never contain a secret.
+4. Deploy. If you later change `VITE_API_BASE_URL`, trigger a new frontend build/deployment because Vite reads it at build time.
+
+### Environment variables
+
+Set these on the backend only unless noted. Templates: [`server/.env.example`](server/.env.example) and [`client/.env.example`](client/.env.example).
+
+| Variable | Required when | Purpose / value |
 |---|---|---|
-| `VITE_API_BASE_URL` | Full URL of the deployed Render backend | `https://wa-shop-api.onrender.com` |
+| `NODE_ENV` | Always in Render | Set to `production`; enables startup checks and production CORS. |
+| `PORT` | Set by the host | Hosting-assigned listener port. Local default is `5000`. |
+| `FRONTEND_URL` | Always in production | Exact Vercel origin allowed by CORS, e.g. `https://your-app.vercel.app`; no path. |
+| `ADMIN_USERNAME` | Always in production | Your non-default dashboard login name. |
+| `ADMIN_PASSWORD` | Always in production | A unique, high-entropy admin password. |
+| `ADMIN_JWT_SECRET` | Always in production | A unique, high-entropy signing secret; do not reuse the development value. |
+| `GEMINI_API_KEY` | To enable Gemini | Google AI Studio key. Optional; without it, intent handling uses deterministic fallback. Backend only. |
+| `TMS_MODE` | Always choose explicitly | `mock` uses the included in-memory mock TMS; `live` selects the HTTP TMS adapter. |
+| `TMS_API_KEY` | `TMS_MODE=live` | Bearer credential for the live TMS. Production startup rejects live mode without it. Backend only. |
+| `TMS_BASE_URL` | Only when overriding the default | Base URL for the live TMS; otherwise the adapter uses `https://d2fx6o52qv8n2b.cloudfront.net`. Must be an absolute HTTP(S) URL. |
+| `META_VERIFY_TOKEN` | When Meta webhook credentials are configured | Private webhook challenge token. Production has no default token in this case. |
+| `META_APP_SECRET` | Optional Meta integration | Verifies incoming Meta webhook signatures. |
+| `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID` | Optional live Meta sending | WhatsApp Cloud API credentials. |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_PRIVATE_KEY`, `GOOGLE_SHEET_ID` | Optional Sheets integration | Configure all three to enable Sheets sync. Keep the private key backend-only. |
+| `EVAL_REMINDER_DELAY_MS` | Optional | One-time in-memory evaluation reminder delay in milliseconds; defaults to one hour. |
+| `VITE_API_BASE_URL` | Always in Vercel | Public Render API origin; frontend build-time setting, not a secret. Leave blank locally to use the Vite proxy. |
 
-*(Refer to [`client/.env.example`](client/.env.example) for template)*
+For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint and credential. The existing evaluation start request still requires its `tms_api_key` field for compatibility; the frontend sends only its mock placeholder, never the server's `TMS_API_KEY`.
 
-### 2. Backend Environment (Render)
-Configured in the Render Web Service Settings > Environment Variables:
+### Post-deployment checks
 
-| Variable | Requirement | Description | Example Value |
-|---|:---:|---|---|
-| `NODE_ENV` | **Required** | Production indicator | `production` |
-| `PORT` | **Required** | Backend listening port | `10000` |
-| `FRONTEND_URL` | **Required** | Production CORS allowed origin | `https://wa-shop.vercel.app` |
-| `ADMIN_USERNAME` | **Required** | Production admin login username | `superadmin` |
-| `ADMIN_PASSWORD` | **Required** | High-entropy production password | *(Random 32+ char secret)* |
-| `ADMIN_JWT_SECRET` | **Required** | HMAC-SHA256 signing key | *(Random 64+ char secret)* |
-| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | Optional | Google Cloud Service Account | `sa@project.iam.gserviceaccount.com` |
-| `GOOGLE_PRIVATE_KEY` | Optional | RSA Private Key for Google Sheets API | `-----BEGIN PRIVATE KEY-----\n...` |
-| `GOOGLE_SHEET_ID` | Optional | Spreadsheet ID for outbound sync | `1BxiMVs0XRA5nFMdKvBdB...` |
-| `META_VERIFY_TOKEN` | Optional | Webhook challenge handshake secret | `wa_shop_verify_secret_123` |
-| `META_APP_SECRET` | Optional | App secret for signature verification | *(App secret from Meta)* |
-| `META_ACCESS_TOKEN` | Optional | Cloud API outbound access token | `EAAG...` |
-| `META_PHONE_NUMBER_ID` | Optional | Cloud API sender phone ID | `100234567890123` |
+1. Open `https://<your-render-service>/api/health` and confirm it returns `status: "ok"`.
+2. Open `https://<your-render-service>/api/eval/dashboard/shipments` and confirm evaluation data is accessible.
+3. Load the Vercel frontend and test dashboard refresh, conversation start/message, and human takeover/release. These continue to use the existing `/api/eval/...` routes and response formats.
+4. If browser requests fail with a CORS error, verify that Render's `FRONTEND_URL` exactly matches the Vercel origin, then redeploy the backend.
 
-*(Refer to [`server/.env.example`](server/.env.example) for template)*
+### Deployment limitations
+
+This application is suitable for a single-instance challenge/demo, not durable multi-instance production as-is:
+
+* Evaluation conversations and reminder timers are held in a process-local `Map`; a restart loses active conversations, and multiple instances do not share state.
+* `mockTms` data and idempotency keys are in memory and reset on restart.
+* Webhook message-deduplication IDs are also process-local and reset on restart.
+* Storefront orders/sessions/webhook logs are persisted to `server/src/data/db.json`, but Render's local filesystem is ephemeral unless a persistent disk is configured. There is no shared database adapter, so multiple instances can diverge even with a disk.
+* Rate-limit counters are in memory and are not shared across instances.
+* The live TMS adapter currently lacks the `recordEvent` and `setHumanTakeover` methods required by evaluation conversation start and takeover routes. Those requests return `501` in `TMS_MODE=live`; use `TMS_MODE=mock` for the complete challenge evaluation workflow until the live TMS API contract for those operations is implemented.
+
+Use one backend instance for the challenge deployment. Before relying on durable conversations, horizontal scaling, or production order persistence, move conversation state, TMS mock data, file storage, and rate-limit state to appropriate shared durable services.
 
 ---
 
@@ -296,15 +337,15 @@ Configured in the Render Web Service Settings > Environment Variables:
 
 1. **Production Credential Safety Guard:**
    * When `NODE_ENV === 'production'`, development fallback credentials are strictly disabled.
-   * Server startup fails safely (`throw new Error(...)`) if `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `ADMIN_JWT_SECRET`, or `FRONTEND_URL` are missing or empty.
+   * Server startup fails safely (`throw new Error(...)`) if required admin credentials or `FRONTEND_URL` are missing, or if live TMS is selected without `TMS_API_KEY`.
    * Startup explicitly rejects the known development fallback secret in production.
    * Real credential values are never printed in logs or error messages.
 
 2. **Login Brute-Force Rate Limiting:**
    * `POST /api/admin/login` is protected with `express-rate-limit` (5 attempts per IP per 15-minute window; returns HTTP 429).
+   * NDR evaluation message requests are limited to 100 messages per IP per 15-minute window.
    * `trust proxy` is enabled to accurately capture client IPs behind Render's reverse proxy.
-   * *Architectural Note:* The rate limiter uses an in-memory store suitable for single-instance Render deployments. If horizontally scaling across multiple instances, a distributed store such as Redis (`rate-limit-redis`) should be integrated.
-   * Customer endpoints (chat simulation, product browsing, webhooks) remain un-throttled.
+   * *Architectural Note:* Rate limits use in-memory stores suitable for single-instance Render deployments. Horizontally scaled deployments need a shared store such as Redis.
 
 3. **CORS Hardening:**
    * In production, the backend allows only requests matching the configured `FRONTEND_URL`.
@@ -326,7 +367,7 @@ Configured in the Render Web Service Settings > Environment Variables:
 
 ## 🧪 Automated Testing
 
-WA.Shop includes **39 comprehensive automated tests** built with Node.js native test runner (`node:test` & `node:assert/strict`).
+WA.Shop includes **51 automated tests** built with Node.js native test runner (`node:test` & `node:assert/strict`).
 
 Run the test suite:
 ```bash
@@ -339,9 +380,11 @@ npm test
 ✔ Admin Authentication & Protected Routes (9/9 pass)
 ✔ Security Fixes: Hardened JWT, Production Config, Rate Limiting & CORS (7/7 pass)
 ✔ WA.Shop Chatbot Engine & Webhook Suite (16/16 pass)
+✔ NDR Evaluation & Gemini Intent Suite (10/10 pass)
 ✔ Google Sheets Order Status Synchronization Tests (7/7 pass)
+✔ Frontend Dashboard Metrics (2/2 pass)
 ──────────────────────────────────────────────────────────────────
-Total: 39 tests across 4 suites | 39 passed, 0 failed
+Total: 51 tests | 51 passed, 0 failed
 ```
 
 ---
