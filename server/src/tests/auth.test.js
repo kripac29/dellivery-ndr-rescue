@@ -263,14 +263,26 @@ describe('Security Fixes: Hardened JWT, Production Config, Rate Limiting & CORS'
     });
     assert.equal(validProd.valid, true);
 
-    assert.throws(() => validateProductionConfig({
+    const liveTmsWithoutEnvironmentKey = validateProductionConfig({
       NODE_ENV: 'production',
       ADMIN_USERNAME: 'prodadmin',
       ADMIN_PASSWORD: 'secretpassword',
       ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
       FRONTEND_URL: 'https://wa-shop.vercel.app',
       TMS_MODE: 'live'
-    }), /TMS_API_KEY is required/i);
+    });
+    assert.equal(liveTmsWithoutEnvironmentKey.valid, true);
+
+    const liveTmsWithEmptyEnvironmentKey = validateProductionConfig({
+      NODE_ENV: 'production',
+      ADMIN_USERNAME: 'prodadmin',
+      ADMIN_PASSWORD: 'secretpassword',
+      ADMIN_JWT_SECRET: 'super-secure-production-jwt-key',
+      FRONTEND_URL: 'https://wa-shop.vercel.app',
+      TMS_MODE: 'live',
+      TMS_API_KEY: ''
+    });
+    assert.equal(liveTmsWithEmptyEnvironmentKey.valid, true);
 
     assert.throws(() => validateProductionConfig({
       NODE_ENV: 'production',

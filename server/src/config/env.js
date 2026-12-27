@@ -58,9 +58,6 @@ export function validateProductionConfig(env = process.env) {
   if (!['mock', 'live'].includes(tmsMode)) {
     errors.push('TMS_MODE must be either "mock" or "live".');
   }
-  if (tmsMode === 'live' && (!env.TMS_API_KEY || env.TMS_API_KEY.trim() === '')) {
-    errors.push('TMS_API_KEY is required when TMS_MODE is "live".');
-  }
 
   if (env.TMS_BASE_URL && env.TMS_BASE_URL.trim() !== '') {
     try {

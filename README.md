@@ -300,7 +300,7 @@ Set these on the backend only unless noted. Templates: [`server/.env.example`](s
 | `ADMIN_JWT_SECRET` | Always in production | A unique, high-entropy signing secret; do not reuse the development value. |
 | `GEMINI_API_KEY` | To enable Gemini | Google AI Studio key. Optional; without it, intent handling uses deterministic fallback. Backend only. |
 | `TMS_MODE` | Always choose explicitly | `mock` uses the included in-memory mock TMS; `live` selects the HTTP TMS adapter. |
-| `TMS_API_KEY` | `TMS_MODE=live` | Bearer credential for the live TMS. Production startup rejects live mode without it. Backend only. |
+| `TMS_API_KEY` | Optional fallback for `TMS_MODE=live` | Server-side Bearer credential for live TMS requests that do not provide a per-request key. Eval conversation requests use their required `tms_api_key` value. |
 | `TMS_BASE_URL` | Only when overriding the default | Base URL for the live TMS; otherwise the adapter uses `https://d2fx6o52qv8n2b.cloudfront.net`. Must be an absolute HTTP(S) URL. |
 | `META_VERIFY_TOKEN` | When Meta webhook credentials are configured | Private webhook challenge token. Production has no default token in this case. |
 | `META_APP_SECRET` | Optional Meta integration | Verifies incoming Meta webhook signatures. |
@@ -309,7 +309,7 @@ Set these on the backend only unless noted. Templates: [`server/.env.example`](s
 | `EVAL_REMINDER_DELAY_MS` | Optional | One-time in-memory evaluation reminder delay in milliseconds; defaults to one hour. |
 | `VITE_API_BASE_URL` | Always in Vercel | Public Render API origin; frontend build-time setting, not a secret. Leave blank locally to use the Vite proxy. |
 
-For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint and credential. Evaluation conversation requests require `tms_api_key`; live TMS requests use that credential for the conversation, while mock mode preserves the in-memory mock behavior. The key remains server-side and is not included in conversation history or dashboard responses.
+For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint. Evaluation conversation requests require `tms_api_key`; live TMS requests use that credential for the conversation, while mock mode preserves the in-memory mock behavior. `TMS_API_KEY` can be left empty when evaluator requests supply a key, and remains an optional fallback for other live TMS requests. Request keys remain server-side and are not included in conversation history or dashboard responses.
 
 ### Post-deployment checks
 
@@ -337,7 +337,7 @@ Use one backend instance for the challenge deployment. Before relying on durable
 
 1. **Production Credential Safety Guard:**
    * When `NODE_ENV === 'production'`, development fallback credentials are strictly disabled.
-   * Server startup fails safely (`throw new Error(...)`) if required admin credentials or `FRONTEND_URL` are missing, or if live TMS is selected without `TMS_API_KEY`.
+   * Server startup fails safely (`throw new Error(...)`) if required admin credentials or `FRONTEND_URL` are missing. Live TMS requests require either a per-request evaluator key or the optional `TMS_API_KEY` fallback.
    * Startup explicitly rejects the known development fallback secret in production.
    * Real credential values are never printed in logs or error messages.
 

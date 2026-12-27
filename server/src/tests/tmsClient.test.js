@@ -10,7 +10,7 @@ test('live TMS methods use an optional request key while retaining environment f
   const requests = [];
   let now = 1_000_000;
 
-  process.env.TMS_API_KEY = 'environment-api-key';
+  process.env.TMS_API_KEY = '';
   Date.now = () => {
     const current = now;
     now += 5000;
@@ -39,6 +39,7 @@ test('live TMS methods use an optional request key while retaining environment f
     await tmsClient.setHumanTakeover('DLV10001', true, 'takeover-key', apiKey);
     await tmsClient.checkPincode('500034', apiKey);
     await tmsClient.registerWebhook('https://example.test/webhook', apiKey);
+    process.env.TMS_API_KEY = 'environment-api-key';
     await tmsClient.getShipment('DLV10001');
 
     assert.equal(requests.length, 13);
