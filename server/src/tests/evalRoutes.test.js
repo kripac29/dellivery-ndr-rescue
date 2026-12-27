@@ -388,7 +388,9 @@ test('live dashboard fetches both statuses and preserves shipment display fields
   const previousMode = process.env.TMS_MODE;
   const previousApiKey = process.env.TMS_API_KEY;
   const originalGetNdrs = tmsService.getNdrs;
+  const originalConsoleInfo = console.info;
   const apiKey = 'dashboard-server-key';
+  const diagnosticLogs = [];
   const liveShipment = {
     awb: 'LIVE-DASHBOARD-001',
     customer_name: 'Riya',
@@ -408,6 +410,7 @@ test('live dashboard fetches both statuses and preserves shipment display fields
 
   process.env.TMS_MODE = 'live';
   process.env.TMS_API_KEY = apiKey;
+  console.info = (...args) => diagnosticLogs.push(args.join(' '));
   tmsService.getNdrs = async (status) => {
     requestedStatus = status;
     return [liveShipment];
@@ -426,8 +429,68 @@ test('live dashboard fetches both statuses and preserves shipment display fields
     assert.deepEqual(response.data[0].timeline, liveShipment.timeline);
     assert.equal(response.data[0].conversation_count, 0);
     assert.equal(JSON.stringify(response.data).includes(apiKey), false);
+    assert.match(diagnosticLogs.join(' '), /request received/);
+    assert.match(diagnosticLogs.join(' '), /Calling live TMS/);
+    assert.match(diagnosticLogs.join(' '), /TMS response received/);
+    assert.match(diagnosticLogs.join(' '), /Sending shipment response/);
+    assert.equal(diagnosticLogs.join(' ').includes(apiKey), false);
   } finally {
     tmsService.getNdrs = originalGetNdrs;
+    console.info = originalConsoleInfo;
+    if (previousMode === undefined) {
+      delete process.env.TMS_MODE;
+    } else {
+      process.env.TMS_MODE = previousMode;
+    }
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+  }
+});
+
+test('dashboard returns 504 and aborts a pending TMS read at its overall deadline', async () => {
+  const previousMode = process.env.TMS_MODE;
+  const previousApiKey = process.env.TMS_API_KEY;
+  const previousSetTimeout = globalThis.setTimeout;
+  const originalGetNdrs = tmsService.getNdrs;
+  const originalConsoleInfo = console.info;
+  const originalConsoleWarn = console.warn;
+  const apiKey = 'dashboard-timeout-key';
+  const diagnosticLogs = [];
+  let tmsSignal;
+
+  process.env.TMS_MODE = 'live';
+  process.env.TMS_API_KEY = apiKey;
+  console.info = (...args) => diagnosticLogs.push(args.join(' '));
+  console.warn = (...args) => diagnosticLogs.push(args.join(' '));
+  globalThis.setTimeout = (callback, timeoutMs, ...args) => (
+    timeoutMs === 15_000
+      ? previousSetTimeout(callback, 0, ...args)
+      : previousSetTimeout(callback, timeoutMs, ...args)
+  );
+  tmsService.getNdrs = (_status, _requestKey, signal) => {
+    tmsSignal = signal;
+    return new Promise(() => {});
+  };
+
+  try {
+    const response = await request('/api/eval/dashboard/shipments');
+
+    assert.equal(response.status, 504);
+    assert.equal(response.data.error, 'Failed to fetch shipments');
+    assert.equal(response.data.details, 'Dashboard TMS request timed out');
+    assert.equal(tmsSignal.aborted, true);
+    assert.match(diagnosticLogs.join(' '), /request received/);
+    assert.match(diagnosticLogs.join(' '), /Calling live TMS/);
+    assert.match(diagnosticLogs.join(' '), /TMS request timed out/);
+    assert.equal(diagnosticLogs.join(' ').includes(apiKey), false);
+  } finally {
+    tmsService.getNdrs = originalGetNdrs;
+    console.info = originalConsoleInfo;
+    console.warn = originalConsoleWarn;
+    globalThis.setTimeout = previousSetTimeout;
     if (previousMode === undefined) {
       delete process.env.TMS_MODE;
     } else {

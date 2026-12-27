@@ -65,7 +65,7 @@ Metrics are calculated using backend shipment statuses and timeline timestamps. 
 - **In-memory storage:** Conversations, reminders and mock shipment changes may be lost when the server restarts. A persistent database is required before production rollout.
 - **Ambiguous customer input:** Validate required fields, dates, PIN codes and customer confirmation before triggering TMS actions.
 - **Language misunderstandings:** Use explicit prompts, deterministic validation and human takeover for exceptional cases.
-- **TMS availability and rate limits:** Apply retries, backoff, per-request timeouts and pagination cursor validation; preserve idempotency protection for supported write operations.
+- **TMS availability and rate limits:** Apply retries, backoff, request and dashboard deadlines, and pagination cursor validation; preserve idempotency protection for supported write operations.
 - **Prototype limitations:** Mock data and sample shipments are not representative of actual delivery operations. Validate performance using real operational datasets before rollout.
 - **Customer data exposure:** Mask sensitive information in logs and AI prompts, apply access controls and define retention policies before production messaging integration.
 

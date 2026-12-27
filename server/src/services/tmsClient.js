@@ -6,13 +6,30 @@ const MIN_REQUEST_INTERVAL = 2100;
 const REQUEST_TIMEOUT_MS = 10_000;
 let lastRequestTime = 0;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal?.aborted) {
+    reject(signal.reason || new Error('TMS request aborted'));
+    return;
+  }
 
-async function waitForRateLimit() {
+  const onAbort = () => {
+    clearTimeout(timer);
+    reject(signal.reason || new Error('TMS request aborted'));
+  };
+  const timer = setTimeout(() => {
+    signal?.removeEventListener('abort', onAbort);
+    resolve();
+  }, ms);
+
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+});
+
+async function waitForRateLimit(signal) {
   const now = Date.now();
   const wait = MIN_REQUEST_INTERVAL - (now - lastRequestTime);
 
-  if (wait > 0) await sleep(wait);
+  if (wait > 0) await sleep(wait, signal);
 
   lastRequestTime = Date.now();
 }
@@ -26,7 +43,8 @@ async function request(path, options = {}) {
   const {
     method = 'GET',
     body,
-    idempotencyKey
+    idempotencyKey,
+    signal: requestSignal
   } = options;
 
   const headers = {
@@ -39,43 +57,56 @@ async function request(path, options = {}) {
   }
 
   for (let attempt = 0; attempt < 4; attempt++) {
-    await waitForRateLimit();
+    if (requestSignal?.aborted) {
+      throw requestSignal.reason || new Error('TMS request aborted');
+    }
+
+    await waitForRateLimit(requestSignal);
+    if (requestSignal?.aborted) {
+      throw requestSignal.reason || new Error('TMS request aborted');
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => {
+      controller.abort(new DOMException('TMS request timed out', 'TimeoutError'));
+    }, REQUEST_TIMEOUT_MS);
+    const abortFromRequest = () => controller.abort(requestSignal.reason);
+    requestSignal?.addEventListener('abort', abortFromRequest, { once: true });
+    if (requestSignal?.aborted) abortFromRequest();
+    let retryDelay = 0;
 
     try {
       const response = await fetch(`${BASE_URL}${path}`, {
         method,
         headers,
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        signal: controller.signal,
         ...(body !== undefined
           ? { body: JSON.stringify(body) }
           : {})
       });
 
       if (response.status === 429) {
-        const retryAfter = Number(
-          response.headers.get('Retry-After') || 2
-        );
+        retryDelay = Number(response.headers.get('Retry-After') || 2) * 1000;
+      } else if (response.status >= 500 && attempt < 3) {
+        retryDelay = 1000 * (2 ** attempt);
+      } else {
+        const data = await response.json().catch(() => ({}));
 
-        await sleep(retryAfter * 1000);
-        continue;
+        if (!response.ok) {
+          const error = new Error(
+            data?.error?.message || `TMS request failed: ${response.status}`
+          );
+          error.code = 'TMS_HTTP_ERROR';
+          throw error;
+        }
+
+        return data;
       }
-
-      if (response.status >= 500 && attempt < 3) {
-        await sleep(1000 * (2 ** attempt));
-        continue;
-      }
-
-      const data = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(
-          data?.error?.message ||
-          `TMS request failed: ${response.status}`
-        );
-      }
-
-      return data;
     } catch (error) {
+      if (requestSignal?.aborted) {
+        throw requestSignal.reason || error;
+      }
+      if (error?.code === 'TMS_HTTP_ERROR') throw error;
       if (attempt === 3) {
         if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
           throw new Error(`TMS request timed out after ${REQUEST_TIMEOUT_MS}ms`);
@@ -84,19 +115,19 @@ async function request(path, options = {}) {
       }
 
       // Retry network errors, but not application/HTTP errors.
-      const errorMessage = error?.message || String(error);
-      if (errorMessage.startsWith('TMS request failed:')) {
-        throw error;
-      }
-
-      await sleep(1000 * (2 ** attempt));
+      retryDelay = 1000 * (2 ** attempt);
+    } finally {
+      clearTimeout(timeoutId);
+      requestSignal?.removeEventListener('abort', abortFromRequest);
     }
+
+    if (retryDelay > 0) await sleep(retryDelay, requestSignal);
   }
 
   throw new Error('TMS request failed after retries');
 }
 
-async function getNdrsForStatus(status, apiKey) {
+async function getNdrsForStatus(status, apiKey, signal) {
   const results = [];
   const requestedPages = new Set();
   let page = 1;
@@ -109,7 +140,7 @@ async function getNdrsForStatus(status, apiKey) {
 
     const data = await request(
       `/v1/ndr?status=${encodeURIComponent(status)}&page=${page}&per_page=50`,
-      { apiKey }
+      { apiKey, signal }
     );
 
     const events = data.ndrs ?? data.events ?? data.data;
@@ -138,12 +169,12 @@ async function getNdrsForStatus(status, apiKey) {
 }
 
 export const tmsClient = {
-  async getNdrs(status = 'open', apiKey) {
+  async getNdrs(status = 'open', apiKey, signal) {
     const results = [];
 
     const statuses = status === 'all' ? ['open', 'closed'] : [status];
     for (const ndrStatus of statuses) {
-      results.push(...await getNdrsForStatus(ndrStatus, apiKey));
+      results.push(...await getNdrsForStatus(ndrStatus, apiKey, signal));
     }
 
     return results;

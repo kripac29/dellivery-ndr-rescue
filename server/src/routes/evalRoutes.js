@@ -7,6 +7,7 @@ import { geminiIntentService } from '../services/geminiIntent.js';
 
 const router = express.Router();
 const conversations = new Map();
+const DASHBOARD_TMS_TIMEOUT_MS = 15_000;
 
 const ndrMessageLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -789,16 +790,39 @@ router.get('/conversations/:id', (req, res) => {
 });
 // Dashboard: fetch all NDR shipments
 router.get('/dashboard/shipments', async (req, res) => {
+  const requestId = randomUUID();
+  console.info(`[Dashboard] Shipments request received id=${requestId}`);
+
   if (process.env.TMS_MODE === 'live' && !process.env.TMS_API_KEY?.trim()) {
+    console.info(`[Dashboard] Sending empty shipment response id=${requestId}`);
     return res.json([]);
   }
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException('Dashboard TMS request timed out', 'TimeoutError'));
+    console.warn(`[Dashboard] TMS request timed out id=${requestId}`);
+    if (!res.headersSent && !res.destroyed) {
+      console.info(`[Dashboard] Sending timeout response id=${requestId}`);
+      res.status(504).json({
+        error: 'Failed to fetch shipments',
+        details: 'Dashboard TMS request timed out'
+      });
+    }
+  }, DASHBOARD_TMS_TIMEOUT_MS);
+
   try {
-    const result = await tmsService.getNdrs('all');
+    const adapter = process.env.TMS_MODE === 'live' ? 'live' : 'mock';
+    console.info(`[Dashboard] Calling ${adapter} TMS id=${requestId}`);
+    const result = await tmsService.getNdrs('all', undefined, controller.signal);
+    if (timedOut || res.headersSent) return;
 
     const shipments = Array.isArray(result)
       ? result
       : result?.ndrs || result?.data || [];
+    console.info(`[Dashboard] TMS response received id=${requestId} count=${shipments.length}`);
 
     const conversationCounts = new Map();
     for (const conversation of conversations.values()) {
@@ -808,7 +832,7 @@ router.get('/dashboard/shipments', async (req, res) => {
       );
     }
 
-    return res.json(shipments.map((shipment) => {
+    const dashboardShipments = shipments.map((shipment) => {
       const dashboardShipment = { ...shipment };
       delete dashboardShipment.apiKey;
       delete dashboardShipment.api_key;
@@ -818,14 +842,28 @@ router.get('/dashboard/shipments', async (req, res) => {
         ...dashboardShipment,
         conversation_count: conversationCounts.get(shipment.awb) || 0
       };
-    }));
+    });
+    console.info(`[Dashboard] Sending shipment response id=${requestId} count=${dashboardShipments.length}`);
+    return res.json(dashboardShipments);
   } catch (error) {
+    if (res.headersSent || res.destroyed) return;
+    if (timedOut) {
+      console.info(`[Dashboard] Sending timeout response id=${requestId}`);
+      return res.status(504).json({
+        error: 'Failed to fetch shipments',
+        details: 'Dashboard TMS request timed out'
+      });
+    }
+
     const message = safeErrorMessage(error, process.env.TMS_API_KEY);
-    console.error('[Dashboard] Shipments:', message);
+    console.error(`[Dashboard] TMS request failed id=${requestId} type=${error?.name || 'Error'}`);
+    console.info(`[Dashboard] Sending error response id=${requestId} status=500`);
     return res.status(500).json({
       error: 'Failed to fetch shipments',
       details: message
     });
+  } finally {
+    clearTimeout(timeoutId);
   }
 });
 

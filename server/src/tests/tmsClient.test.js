@@ -137,9 +137,12 @@ test('live TMS requests time out and retry instead of waiting indefinitely', asy
   const previousApiKey = process.env.TMS_API_KEY;
   const previousFetch = globalThis.fetch;
   const previousNow = Date.now;
-  const previousTimeout = AbortSignal.timeout;
+  const previousSetTimeout = globalThis.setTimeout;
+  const previousClearTimeout = globalThis.clearTimeout;
   const apiKey = 'timeout-test-key';
   const timeoutValues = [];
+  const timeoutHandles = new Set();
+  let clearedTimeoutCount = 0;
   let requestCount = 0;
   let now = 3_000_000;
 
@@ -149,15 +152,22 @@ test('live TMS requests time out and retry instead of waiting indefinitely', asy
     now += 5000;
     return current;
   };
-  AbortSignal.timeout = (timeoutMs) => {
-    timeoutValues.push(timeoutMs);
-    const controller = new AbortController();
-    if (timeoutValues.length === 1) {
-      queueMicrotask(() => {
-        controller.abort(new DOMException('Mock TMS timeout', 'TimeoutError'));
-      });
+  globalThis.setTimeout = (callback, timeoutMs, ...args) => {
+    if (timeoutMs === 10_000) {
+      timeoutValues.push(timeoutMs);
+      const timer = previousSetTimeout(
+        callback,
+        timeoutValues.length === 1 ? 0 : timeoutMs,
+        ...args
+      );
+      timeoutHandles.add(timer);
+      return timer;
     }
-    return controller.signal;
+    return previousSetTimeout(callback, timeoutMs, ...args);
+  };
+  globalThis.clearTimeout = (timer) => {
+    if (timeoutHandles.delete(timer)) clearedTimeoutCount += 1;
+    return previousClearTimeout(timer);
   };
   globalThis.fetch = async (_url, { signal }) => {
     requestCount += 1;
@@ -181,6 +191,7 @@ test('live TMS requests time out and retry instead of waiting indefinitely', asy
     assert.equal(shipment.awb, 'DLV10001');
     assert.equal(requestCount, 2);
     assert.deepEqual(timeoutValues, [10_000, 10_000]);
+    assert.equal(clearedTimeoutCount, 2);
   } finally {
     if (previousApiKey === undefined) {
       delete process.env.TMS_API_KEY;
@@ -189,7 +200,8 @@ test('live TMS requests time out and retry instead of waiting indefinitely', asy
     }
     globalThis.fetch = previousFetch;
     Date.now = previousNow;
-    AbortSignal.timeout = previousTimeout;
+    globalThis.setTimeout = previousSetTimeout;
+    globalThis.clearTimeout = previousClearTimeout;
   }
 });
 
@@ -233,6 +245,46 @@ test('live NDR pagination rejects repeated or malformed next_page values', async
       tmsClient.getNdrs('open'),
       /missing next_page/
     );
+  } finally {
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+    globalThis.fetch = previousFetch;
+    Date.now = previousNow;
+  }
+});
+
+test('live TMS application errors are not retried as network failures', async () => {
+  const previousApiKey = process.env.TMS_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const previousNow = Date.now;
+  let requestCount = 0;
+  let now = 5_000_000;
+
+  process.env.TMS_API_KEY = 'http-error-test-key';
+  Date.now = () => {
+    const current = now;
+    now += 5000;
+    return current;
+  };
+  globalThis.fetch = async () => {
+    requestCount += 1;
+    return {
+      ok: false,
+      status: 401,
+      headers: { get: () => null },
+      json: async () => ({ error: { message: 'TMS credentials rejected' } })
+    };
+  };
+
+  try {
+    await assert.rejects(
+      tmsClient.getNdrs('open'),
+      /TMS credentials rejected/
+    );
+    assert.equal(requestCount, 1);
   } finally {
     if (previousApiKey === undefined) {
       delete process.env.TMS_API_KEY;
