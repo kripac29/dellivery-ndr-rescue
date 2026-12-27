@@ -1,45 +1,71 @@
 # Dellivery NDR Rescue — Discovery
 
-## Users and problems
+## 1. Users and Problems
 
-- **Delivery operations agents** need to resolve failed deliveries quickly, but manual calls and fragmented carrier updates make it hard to handle address errors, reattempts, refusals and opt-outs consistently.
-- **Customers** may miss delivery calls, have an incomplete address, or be unable to receive a parcel at the attempted time. They need a simple way to choose a next step in their preferred language.
+- **Delivery operations agents** need to resolve failed deliveries quickly. Manual calls and fragmented carrier updates make it difficult to handle address errors, reattempts, refusals and opt-outs consistently.
+- **Customers** may miss delivery calls, have incomplete addresses, or be unavailable during delivery. They need a simple way to choose a resolution in their preferred language.
 - **Operations leads** need shipment-level progress, contact and resolution timing, and a safe way to take over complex cases.
 
-## Existing NDR process
+## 2. Existing NDR Process
 
-A carrier records a failed delivery and a reason code. Operations typically contacts the customer, gathers a correction or delivery preference, and updates the TMS manually. If the customer declines, the shipment may be returned to origin. Contact history and action status can be split across systems, making follow-up and reporting difficult.
+A carrier records a failed delivery with a reason code. Operations typically contacts the customer, gathers an address correction or delivery preference, and updates the Transport Management System (TMS). If the customer declines delivery, the shipment may be returned to origin.
 
-## Proposed solution
+Manual follow-ups can be time-consuming, while contact history and action status may be fragmented across systems.
 
-Dellivery presents NDR shipments in an operator dashboard and guides customer conversations through a stateful WhatsApp-style workflow. The agent validates address fields, PIN-code serviceability, dates and delivery slots before requesting a mock-TMS write. Shipment timelines record contact, conversation, resolution and operator-assignment events. Human takeover pauses automated responses until an operator releases the shipment.
+## 3. Proposed Solution
 
-## Scope
+Dellivery NDR Rescue is an AI-assisted delivery recovery system consisting of a customer conversation agent and an operations dashboard.
 
-- Mock TMS shipment list, state changes and timestamped event timeline.
-- Wrong-address correction, reattempt scheduling, refusal/RTO, prepaid conversion and opt-out flows.
-- English, Hindi, Hinglish and Tamil responses.
-- Operator search, status filters, human takeover and operational metrics.
+When an NDR shipment is received, the backend retrieves shipment details from the TMS and initiates a customer conversation through an evaluator-compatible messaging API.
 
-## Non-scope
+The conversation workflow supports:
+- Delivery reattempt scheduling.
+- Wrong-address correction with PIN-code serviceability validation.
+- Customer refusal and RTO confirmation.
+- COD-to-prepaid conversion.
+- STOP-based customer opt-out.
 
-- Gemini or other generative-AI integration.
-- Live WhatsApp delivery, carrier integrations, production TMS writes, or durable conversation storage.
-- Automated decisions beyond the explicit, validated conversation choices.
+Google Gemini assists with interpreting ambiguous customer inputs, while deterministic conversation logic controls validation, state transitions and TMS actions.
 
-## Success metrics
+The system supports mock and live TMS modes. Confirmed customer decisions are written back through documented TMS operations. Shipment timelines and conversation histories provide operational visibility.
 
-- **Contacted rate:** shipments with a `CUSTOMER_CONTACTED` event ÷ total NDR shipments.
-- **Resolution rate:** shipments with a successful address update, reattempt, prepaid conversion or RTO event ÷ total NDR shipments.
-- **Rescued percentage:** shipments with a successful address update, reattempt or prepaid conversion ÷ total NDR shipments. RTO is resolved but not counted as rescued.
-- **Average time to resolve:** mean time from `NDR_CREATED` to the first successful resolution event.
+The dashboard supports shipment search, status filtering, conversation review, human takeover and operational metrics.
 
-Metrics are computed from backend shipment statuses and timeline timestamps; empty resolution data is shown as unavailable rather than estimated.
+## 4. Scope
 
-## Risks and mitigations
+- Mock and live TMS integration.
+- NDR shipment retrieval and shipment-level timeline.
+- Reattempt scheduling and confirmation.
+- Wrong-address correction and PIN-code serviceability validation.
+- Refusal, RTO, prepaid conversion and opt-out workflows.
+- English, Hindi, Hinglish and Tamil conversation support.
+- Gemini-assisted interpretation of ambiguous inputs with deterministic fallback.
+- Operations dashboard with shipment search, filters, conversation history, human takeover and metrics.
+- Idempotency protection for supported TMS write operations.
 
-- **Mock data is volatile:** shipment changes, conversations and reminders are held in memory and reset when the server restarts. Use a persistent store before a production rollout.
-- **Ambiguous or invalid customer input:** validate each required field and confirmation, and do not call the TMS for unsupported choices.
-- **Language misunderstandings or exceptional cases:** keep prompts explicit and allow an operator to take over; automated replies stop while takeover is active.
-- **Mock PIN serviceability and four sample shipments are not representative:** treat dashboard rates as prototype signals, not operational forecasts; validate against real carrier data before launch.
-- **Customer data exposure:** limit retained data and apply access controls and retention policies before connecting live messaging or TMS accounts.
+## 5. Non-Scope
+
+- Production WhatsApp Business messaging and live carrier integrations.
+- Voice calling and automated outbound voice recovery.
+- Persistent database-backed conversation storage.
+- Production-scale multi-brand onboarding and configuration management.
+- Autonomous decisions beyond validated customer choices and permitted actions.
+
+## 6. Success Metrics
+
+- **Contacted Rate:** Shipments with a CUSTOMER_CONTACTED event divided by total NDR shipments.
+- **Resolution Rate:** Shipments with a successful address update, reattempt, prepaid conversion or RTO event divided by total NDR shipments.
+- **Rescued Percentage:** Shipments with a successful address update, reattempt or prepaid conversion divided by total NDR shipments. RTO is resolved but is not counted as rescued.
+- **Average Time to Resolve:** Mean time between NDR creation and the first successful resolution event.
+
+Metrics are calculated using backend shipment statuses and timeline timestamps. Missing resolution data is shown as unavailable rather than estimated.
+
+## 7. Risks and Mitigations
+
+- **In-memory storage:** Conversations, reminders and mock shipment changes may be lost when the server restarts. A persistent database is required before production rollout.
+- **Ambiguous customer input:** Validate required fields, dates, PIN codes and customer confirmation before triggering TMS actions.
+- **Language misunderstandings:** Use explicit prompts, deterministic validation and human takeover for exceptional cases.
+- **TMS availability and rate limits:** Apply retries, backoff and idempotency protection to supported write operations.
+- **Prototype limitations:** Mock data and sample shipments are not representative of actual delivery operations. Validate performance using real operational datasets before rollout.
+- **Customer data exposure:** Mask sensitive information in logs and AI prompts, apply access controls and define retention policies before production messaging integration.
+
