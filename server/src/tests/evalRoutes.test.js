@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import app from '../app.js';
 import { tmsService } from '../services/tmsService.js';
 import { geminiIntentService } from '../services/geminiIntent.js';
+import { config } from '../config/env.js';
 
 let server;
 let baseUrl;
@@ -32,7 +33,11 @@ async function request(path, options = {}) {
       ...options.headers
     }
   });
-  return { status: response.status, data: await response.json() };
+  return {
+    status: response.status,
+    data: await response.json(),
+    headers: Object.fromEntries(response.headers.entries())
+  };
 }
 
 async function startConversation(awb, apiKey = 'mock-key') {
@@ -179,6 +184,18 @@ test('evaluator API key is used throughout a conversation and is not returned', 
     assert.ok(calls.some(({ method, args }) => method === 'updateAddress' && args[3] === apiKey));
     assert.ok(calls.every(({ args }) => !args.includes('environment-secret-key')));
 
+    const callsBeforeNoFallbackStart = calls.length;
+    delete process.env.TMS_API_KEY;
+    const noFallbackConversation = await startConversation('DLV10001', apiKey);
+    assert.ok(noFallbackConversation.conversation_id);
+    const noFallbackCalls = calls.slice(callsBeforeNoFallbackStart);
+    assert.ok(noFallbackCalls.some(({ method, args }) => method === 'getShipment' && args[1] === apiKey));
+    assert.equal(
+      noFallbackCalls.filter(({ method, args }) => method === 'recordEvent' && args[4] === apiKey).length,
+      2
+    );
+    process.env.TMS_API_KEY = 'environment-secret-key';
+
     const history = await request(`/api/eval/conversations/${conversation.conversation_id}`);
     const dashboard = await request('/api/eval/dashboard/shipments');
     assert.equal(JSON.stringify(history.data).includes(apiKey), false);
@@ -303,6 +320,83 @@ test('reattempt flow still rejects invalid choices and schedules exactly one TMS
   assert.equal(shipment.reattempt.date, date);
   assert.equal(shipment.reattempt.slot, 'evening');
   assert.equal(shipment.timeline.filter((event) => event.event === 'REATTEMPT_SCHEDULED').length, 1);
+});
+
+test('dashboard shipments endpoint is available at the mounted public evaluation path', async () => {
+  const response = await request('/api/eval/dashboard/shipments');
+
+  assert.equal(response.status, 200);
+  assert.ok(Array.isArray(response.data));
+});
+
+test('live dashboard returns the empty state when the global TMS key is missing', async () => {
+  const previousMode = process.env.TMS_MODE;
+  const previousApiKey = process.env.TMS_API_KEY;
+  process.env.TMS_MODE = 'live';
+  delete process.env.TMS_API_KEY;
+
+  try {
+    const response = await request('/api/eval/dashboard/shipments');
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.data, []);
+  } finally {
+    if (previousMode === undefined) {
+      delete process.env.TMS_MODE;
+    } else {
+      process.env.TMS_MODE = previousMode;
+    }
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+  }
+});
+
+test('production CORS allows the configured Vercel origin for dashboard, preflight, and errors', async () => {
+  const frontendOrigin = 'https://delivvery-ndr-rescue-gilt.vercel.app';
+  const originalIsProduction = config.isProduction;
+  const originalFrontendUrl = config.frontendUrl;
+  config.isProduction = true;
+  config.frontendUrl = `${frontendOrigin}/ `;
+
+  try {
+    const dashboard = await request('/api/eval/dashboard/shipments', {
+      headers: { Origin: frontendOrigin }
+    });
+    assert.equal(dashboard.status, 200);
+    assert.equal(dashboard.data.length, 4);
+    assert.equal(dashboard.headers?.['access-control-allow-origin'], frontendOrigin);
+
+    const preflight = await fetch(`${baseUrl}/api/eval/dashboard/shipments`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: frontendOrigin,
+        'Access-Control-Request-Method': 'GET',
+        'Access-Control-Request-Headers': 'content-type'
+      }
+    });
+    assert.equal(preflight.status, 204);
+    assert.equal(preflight.headers.get('access-control-allow-origin'), frontendOrigin);
+    assert.match(preflight.headers.get('access-control-allow-methods'), /GET/);
+    assert.match(preflight.headers.get('access-control-allow-headers'), /content-type/i);
+
+    const unauthorized = await request('/api/orders', {
+      headers: { Origin: frontendOrigin }
+    });
+    assert.equal(unauthorized.status, 401);
+    assert.equal(unauthorized.headers?.['access-control-allow-origin'], frontendOrigin);
+
+    const notFound = await request('/not-a-route', {
+      headers: { Origin: frontendOrigin }
+    });
+    assert.equal(notFound.status, 404);
+    assert.equal(notFound.headers?.['access-control-allow-origin'], frontendOrigin);
+  } finally {
+    config.isProduction = originalIsProduction;
+    config.frontendUrl = originalFrontendUrl;
+  }
 });
 
 test('dashboard includes all NDRs and human takeover pauses and resumes agent replies', async () => {

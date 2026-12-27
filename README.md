@@ -266,6 +266,8 @@ Evaluation conversations retain their messages in memory and expose history at `
 
 The simplest hosting setup for this project is **Vercel** for the static React/Vite frontend and **Render** for the long-running Node.js/Express API. The evaluation endpoints remain mounted at `/api/eval` and do not require admin authentication. This guide prepares the project; no deployment has been performed.
 
+There is no `EVAL_ENABLED` flag: evaluator routes are mounted in all modes. `NODE_ENV=production` enables production validation and CORS behavior; `TMS_MODE=live` selects the live TMS adapter.
+
 ### Before deploying
 
 1. Push the project to a GitHub repository.

@@ -16,6 +16,27 @@ import { config } from './config/env.js';
 
 const app = express();
 
+function normalizeOrigin(value) {
+  if (typeof value !== 'string' || !value.trim()) return '';
+
+  try {
+    const url = new URL(value.trim());
+    if (
+      !['http:', 'https:'].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash
+    ) {
+      return '';
+    }
+    return url.origin;
+  } catch {
+    return '';
+  }
+}
+
 // Trust reverse proxy (e.g., Render) for accurate client IP
 app.set('trust proxy', 1);
 
@@ -39,13 +60,8 @@ export function createCorsOptions(envConfig = config) {
         return callback(null, true);
       }
 
-      const configuredFrontend = envConfig.frontendUrl
-        ? envConfig.frontendUrl.replace(/\/$/, '')
-        : '';
-
-      const cleanOrigin = origin.replace(/\/$/, '');
-
-      if (configuredFrontend && cleanOrigin === configuredFrontend) {
+      const configuredFrontend = normalizeOrigin(envConfig.frontendUrl);
+      if (configuredFrontend && normalizeOrigin(origin) === configuredFrontend) {
         return callback(null, true);
       }
 
@@ -57,7 +73,9 @@ export function createCorsOptions(envConfig = config) {
       'Authorization',
       'X-Hub-Signature-256'
     ],
-    credentials: false
+    credentials: false,
+    optionsSuccessStatus: 204,
+    preflightContinue: false
   };
 }
 

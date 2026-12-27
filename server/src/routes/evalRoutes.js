@@ -789,6 +789,10 @@ router.get('/conversations/:id', (req, res) => {
 });
 // Dashboard: fetch all NDR shipments
 router.get('/dashboard/shipments', async (req, res) => {
+  if (process.env.TMS_MODE === 'live' && !process.env.TMS_API_KEY?.trim()) {
+    return res.json([]);
+  }
+
   try {
     const result = await tmsService.getNdrs('all');
 
