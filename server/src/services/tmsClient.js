@@ -3,6 +3,7 @@ const BASE_URL =
   (process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/+$/, '');
 
 const MIN_REQUEST_INTERVAL = 2100;
+const REQUEST_TIMEOUT_MS = 10_000;
 let lastRequestTime = 0;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -44,6 +45,7 @@ async function request(path, options = {}) {
       const response = await fetch(`${BASE_URL}${path}`, {
         method,
         headers,
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         ...(body !== undefined
           ? { body: JSON.stringify(body) }
           : {})
@@ -74,10 +76,16 @@ async function request(path, options = {}) {
 
       return data;
     } catch (error) {
-      if (attempt === 3) throw error;
+      if (attempt === 3) {
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+          throw new Error(`TMS request timed out after ${REQUEST_TIMEOUT_MS}ms`);
+        }
+        throw error;
+      }
 
       // Retry network errors, but not application/HTTP errors.
-      if (error.message.startsWith('TMS request failed:')) {
+      const errorMessage = error?.message || String(error);
+      if (errorMessage.startsWith('TMS request failed:')) {
         throw error;
       }
 
@@ -90,23 +98,40 @@ async function request(path, options = {}) {
 
 async function getNdrsForStatus(status, apiKey) {
   const results = [];
+  const requestedPages = new Set();
   let page = 1;
 
   while (true) {
+    if (requestedPages.has(page)) {
+      throw new Error(`TMS returned a repeated NDR page for status "${status}"`);
+    }
+    requestedPages.add(page);
+
     const data = await request(
       `/v1/ndr?status=${encodeURIComponent(status)}&page=${page}&per_page=50`,
       { apiKey }
     );
 
-    const events = data.ndrs || data.events || data.data || [];
+    const events = data.ndrs ?? data.events ?? data.data;
     if (!Array.isArray(events)) {
       throw new Error('TMS returned an invalid NDR page');
     }
     results.push(...events);
 
-    if (!data.next_page) break;
+    if (data.next_page === null) break;
+    if (data.next_page === undefined) {
+      throw new Error('TMS NDR page is missing next_page');
+    }
 
-    page = data.next_page;
+    const nextPage = Number(data.next_page);
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1) {
+      throw new Error('TMS returned an invalid next_page');
+    }
+    if (requestedPages.has(nextPage)) {
+      throw new Error(`TMS returned a repeated NDR page for status "${status}"`);
+    }
+
+    page = nextPage;
   }
 
   return results;

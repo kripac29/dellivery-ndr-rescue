@@ -132,3 +132,114 @@ test('live NDR retrieval paginates documented statuses using the backend key', a
     Date.now = previousNow;
   }
 });
+
+test('live TMS requests time out and retry instead of waiting indefinitely', async () => {
+  const previousApiKey = process.env.TMS_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const previousNow = Date.now;
+  const previousTimeout = AbortSignal.timeout;
+  const apiKey = 'timeout-test-key';
+  const timeoutValues = [];
+  let requestCount = 0;
+  let now = 3_000_000;
+
+  process.env.TMS_API_KEY = apiKey;
+  Date.now = () => {
+    const current = now;
+    now += 5000;
+    return current;
+  };
+  AbortSignal.timeout = (timeoutMs) => {
+    timeoutValues.push(timeoutMs);
+    const controller = new AbortController();
+    if (timeoutValues.length === 1) {
+      queueMicrotask(() => {
+        controller.abort(new DOMException('Mock TMS timeout', 'TimeoutError'));
+      });
+    }
+    return controller.signal;
+  };
+  globalThis.fetch = async (_url, { signal }) => {
+    requestCount += 1;
+    if (signal.aborted) throw signal.reason;
+    if (requestCount === 1) {
+      return new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      });
+    }
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ awb: 'DLV10001' })
+    };
+  };
+
+  try {
+    const shipment = await tmsClient.getShipment('DLV10001');
+
+    assert.equal(shipment.awb, 'DLV10001');
+    assert.equal(requestCount, 2);
+    assert.deepEqual(timeoutValues, [10_000, 10_000]);
+  } finally {
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+    globalThis.fetch = previousFetch;
+    Date.now = previousNow;
+    AbortSignal.timeout = previousTimeout;
+  }
+});
+
+test('live NDR pagination rejects repeated or malformed next_page values', async () => {
+  const previousApiKey = process.env.TMS_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const previousNow = Date.now;
+  const requests = [];
+  let now = 4_000_000;
+
+  process.env.TMS_API_KEY = 'pagination-test-key';
+  Date.now = () => {
+    const current = now;
+    now += 5000;
+    return current;
+  };
+  globalThis.fetch = async (url) => {
+    requests.push(url);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ ndrs: [], next_page: 1 })
+    };
+  };
+
+  try {
+    await assert.rejects(
+      tmsClient.getNdrs('open'),
+      /repeated NDR page/
+    );
+    assert.equal(requests.length, 1);
+
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({ ndrs: [] })
+    });
+    await assert.rejects(
+      tmsClient.getNdrs('open'),
+      /missing next_page/
+    );
+  } finally {
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+    globalThis.fetch = previousFetch;
+    Date.now = previousNow;
+  }
+});
