@@ -68,11 +68,16 @@ test('live NDR retrieval paginates documented statuses using the backend key', a
   const previousApiKey = process.env.TMS_API_KEY;
   const previousFetch = globalThis.fetch;
   const previousNow = Date.now;
+  const previousConsoleInfo = console.info;
+  const previousConsoleWarn = console.warn;
   const apiKey = 'dashboard-server-key';
   const requests = [];
+  const diagnosticLogs = [];
   let now = 2_000_000;
 
   process.env.TMS_API_KEY = apiKey;
+  console.info = (...args) => diagnosticLogs.push(args.join(' '));
+  console.warn = (...args) => diagnosticLogs.push(args.join(' '));
   Date.now = () => {
     const current = now;
     now += 5000;
@@ -97,7 +102,7 @@ test('live NDR retrieval paginates documented statuses using the backend key', a
   };
 
   try {
-    const shipments = await tmsClient.getNdrs('all');
+    const shipments = await tmsClient.getNdrs('all', undefined, undefined, 'dashboard-test-id');
 
     assert.deepEqual(shipments.map(({ awb }) => awb), [
       'open-1',
@@ -122,6 +127,12 @@ test('live NDR retrieval paginates documented statuses using the backend key', a
     assert.ok(requests.every(
       ({ options }) => options.headers.Authorization === `Bearer ${apiKey}`
     ));
+    assert.match(diagnosticLogs.join(' '), /base=https:\/\/d2fx6o52qv8n2b\.cloudfront\.net/);
+    assert.match(diagnosticLogs.join(' '), /id=dashboard-test-id/);
+    assert.match(diagnosticLogs.join(' '), /status=open page=1 per_page=50 attempt=1\/4 retry_count=0/);
+    assert.match(diagnosticLogs.join(' '), /http_status=200 elapsed_ms=/);
+    assert.match(diagnosticLogs.join(' '), /next_page=null/);
+    assert.equal(diagnosticLogs.join(' ').includes(apiKey), false);
   } finally {
     if (previousApiKey === undefined) {
       delete process.env.TMS_API_KEY;
@@ -130,6 +141,8 @@ test('live NDR retrieval paginates documented statuses using the backend key', a
     }
     globalThis.fetch = previousFetch;
     Date.now = previousNow;
+    console.info = previousConsoleInfo;
+    console.warn = previousConsoleWarn;
   }
 });
 

@@ -816,7 +816,12 @@ router.get('/dashboard/shipments', async (req, res) => {
   try {
     const adapter = process.env.TMS_MODE === 'live' ? 'live' : 'mock';
     console.info(`[Dashboard] Calling ${adapter} TMS id=${requestId}`);
-    const result = await tmsService.getNdrs('all', undefined, controller.signal);
+    const result = await tmsService.getNdrs(
+      'all',
+      undefined,
+      controller.signal,
+      requestId
+    );
     if (timedOut || res.headersSent) return;
 
     const shipments = Array.isArray(result)
