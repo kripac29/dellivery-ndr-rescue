@@ -808,15 +808,23 @@ router.get('/dashboard/shipments', async (req, res) => {
       );
     }
 
-    return res.json(shipments.map((shipment) => ({
-      ...shipment,
-      conversation_count: conversationCounts.get(shipment.awb) || 0
-    })));
+    return res.json(shipments.map((shipment) => {
+      const dashboardShipment = { ...shipment };
+      delete dashboardShipment.apiKey;
+      delete dashboardShipment.api_key;
+      delete dashboardShipment.tms_api_key;
+
+      return {
+        ...dashboardShipment,
+        conversation_count: conversationCounts.get(shipment.awb) || 0
+      };
+    }));
   } catch (error) {
-    console.error('[Dashboard] Shipments:', error);
+    const message = safeErrorMessage(error, process.env.TMS_API_KEY);
+    console.error('[Dashboard] Shipments:', message);
     return res.status(500).json({
       error: 'Failed to fetch shipments',
-      details: error.message
+      details: message
     });
   }
 });

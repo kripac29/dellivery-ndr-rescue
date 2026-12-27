@@ -311,7 +311,7 @@ Set these on the backend only unless noted. Templates: [`server/.env.example`](s
 | `EVAL_REMINDER_DELAY_MS` | Optional | One-time in-memory evaluation reminder delay in milliseconds; defaults to one hour. |
 | `VITE_API_BASE_URL` | Always in Vercel | Public Render API origin; frontend build-time setting, not a secret. Leave blank locally to use the Vite proxy. |
 
-For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint. Evaluation conversation requests require `tms_api_key`; live TMS requests use that credential for the conversation, while mock mode preserves the in-memory mock behavior. `TMS_API_KEY` can be left empty when evaluator requests supply a key, and remains an optional fallback for other live TMS requests. Request keys remain server-side and are not included in conversation history or dashboard responses.
+For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint. Evaluation conversation requests require `tms_api_key`; live TMS requests use that credential for the conversation, while mock mode preserves the in-memory mock behavior. `TMS_API_KEY` can be left empty when evaluator requests supply a key, and remains an optional fallback for other live TMS requests. The live dashboard NDR listing uses this server-side key; without it, the dashboard shows its empty state. Request keys remain server-side and are not included in conversation history or dashboard responses.
 
 ### Post-deployment checks
 

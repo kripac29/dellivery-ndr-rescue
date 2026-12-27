@@ -88,23 +88,37 @@ async function request(path, options = {}) {
   throw new Error('TMS request failed after retries');
 }
 
+async function getNdrsForStatus(status, apiKey) {
+  const results = [];
+  let page = 1;
+
+  while (true) {
+    const data = await request(
+      `/v1/ndr?status=${encodeURIComponent(status)}&page=${page}&per_page=50`,
+      { apiKey }
+    );
+
+    const events = data.ndrs || data.events || data.data || [];
+    if (!Array.isArray(events)) {
+      throw new Error('TMS returned an invalid NDR page');
+    }
+    results.push(...events);
+
+    if (!data.next_page) break;
+
+    page = data.next_page;
+  }
+
+  return results;
+}
+
 export const tmsClient = {
   async getNdrs(status = 'open', apiKey) {
     const results = [];
-    let page = 1;
 
-    while (true) {
-      const data = await request(
-        `/v1/ndr?status=${status}&page=${page}&per_page=50`,
-        { apiKey }
-      );
-
-      const events = data.ndrs || data.events || data.data || [];
-      results.push(...events);
-
-      if (!data.next_page) break;
-
-      page = data.next_page;
+    const statuses = status === 'all' ? ['open', 'closed'] : [status];
+    for (const ndrStatus of statuses) {
+      results.push(...await getNdrsForStatus(ndrStatus, apiKey));
     }
 
     return results;

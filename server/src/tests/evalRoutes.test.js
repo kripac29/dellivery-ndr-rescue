@@ -384,6 +384,102 @@ test('dashboard shipments endpoint is available at the mounted public evaluation
   assert.ok(Array.isArray(response.data));
 });
 
+test('live dashboard fetches both statuses and preserves shipment display fields without credentials', async () => {
+  const previousMode = process.env.TMS_MODE;
+  const previousApiKey = process.env.TMS_API_KEY;
+  const originalGetNdrs = tmsService.getNdrs;
+  const apiKey = 'dashboard-server-key';
+  const liveShipment = {
+    awb: 'LIVE-DASHBOARD-001',
+    customer_name: 'Riya',
+    status: 'ndr_open',
+    address: {
+      line1: '12 Market Road',
+      landmark: 'Near the park',
+      city: 'Pune',
+      pincode: '411001'
+    },
+    payment_mode: 'COD',
+    next_attempt: { date: '2026-12-28', slot: 'morning' },
+    timeline: [{ event: 'NDR_CREATED', description: 'Delivery failed' }],
+    tms_api_key: apiKey
+  };
+  let requestedStatus;
+
+  process.env.TMS_MODE = 'live';
+  process.env.TMS_API_KEY = apiKey;
+  tmsService.getNdrs = async (status) => {
+    requestedStatus = status;
+    return [liveShipment];
+  };
+
+  try {
+    const response = await request('/api/eval/dashboard/shipments');
+
+    assert.equal(response.status, 200);
+    assert.equal(requestedStatus, 'all');
+    assert.equal(response.data.length, 1);
+    assert.equal(response.data[0].status, 'ndr_open');
+    assert.deepEqual(response.data[0].address, liveShipment.address);
+    assert.equal(response.data[0].payment_mode, 'COD');
+    assert.deepEqual(response.data[0].next_attempt, liveShipment.next_attempt);
+    assert.deepEqual(response.data[0].timeline, liveShipment.timeline);
+    assert.equal(response.data[0].conversation_count, 0);
+    assert.equal(JSON.stringify(response.data).includes(apiKey), false);
+  } finally {
+    tmsService.getNdrs = originalGetNdrs;
+    if (previousMode === undefined) {
+      delete process.env.TMS_MODE;
+    } else {
+      process.env.TMS_MODE = previousMode;
+    }
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+  }
+});
+
+test('live dashboard returns a sanitized error when the TMS fetch fails', async () => {
+  const previousMode = process.env.TMS_MODE;
+  const previousApiKey = process.env.TMS_API_KEY;
+  const originalGetNdrs = tmsService.getNdrs;
+  const originalConsoleError = console.error;
+  const apiKey = 'dashboard-server-key';
+  const loggedErrors = [];
+
+  process.env.TMS_MODE = 'live';
+  process.env.TMS_API_KEY = apiKey;
+  tmsService.getNdrs = async () => {
+    throw new Error(`TMS rejected key ${apiKey}: service unavailable`);
+  };
+  console.error = (...args) => loggedErrors.push(args.join(' '));
+
+  try {
+    const response = await request('/api/eval/dashboard/shipments');
+
+    assert.equal(response.status, 500);
+    assert.equal(response.data.error, 'Failed to fetch shipments');
+    assert.match(response.data.details, /service unavailable/);
+    assert.equal(JSON.stringify(response.data).includes(apiKey), false);
+    assert.equal(loggedErrors.join(' ').includes(apiKey), false);
+  } finally {
+    tmsService.getNdrs = originalGetNdrs;
+    console.error = originalConsoleError;
+    if (previousMode === undefined) {
+      delete process.env.TMS_MODE;
+    } else {
+      process.env.TMS_MODE = previousMode;
+    }
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+  }
+});
+
 test('live dashboard returns the empty state when the global TMS key is missing', async () => {
   const previousMode = process.env.TMS_MODE;
   const previousApiKey = process.env.TMS_API_KEY;

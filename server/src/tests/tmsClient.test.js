@@ -27,7 +27,7 @@ test('live TMS methods use an optional request key while retaining environment f
   };
 
   try {
-    await tmsClient.getNdrs('all', apiKey);
+    await tmsClient.getNdrs('open', apiKey);
     await tmsClient.getNdrByAwb('DLV10001', apiKey);
     await tmsClient.getShipment('DLV10001', apiKey);
     await tmsClient.scheduleReattempt('DLV10001', { date: '2026-12-28' }, 'reattempt-key', apiKey);
@@ -53,6 +53,75 @@ test('live TMS methods use an optional request key while retaining environment f
     assert.ok(requests.slice(3, 8).every(({ options }) => options.method === 'POST'));
     assert.equal(tmsClient.recordEvent, undefined);
     assert.ok(requests.every(({ url }) => !url.endsWith('/events')));
+  } finally {
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
+    }
+    globalThis.fetch = previousFetch;
+    Date.now = previousNow;
+  }
+});
+
+test('live NDR retrieval paginates documented statuses using the backend key', async () => {
+  const previousApiKey = process.env.TMS_API_KEY;
+  const previousFetch = globalThis.fetch;
+  const previousNow = Date.now;
+  const apiKey = 'dashboard-server-key';
+  const requests = [];
+  let now = 2_000_000;
+
+  process.env.TMS_API_KEY = apiKey;
+  Date.now = () => {
+    const current = now;
+    now += 5000;
+    return current;
+  };
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const requestUrl = new URL(url);
+    const status = requestUrl.searchParams.get('status');
+    const page = requestUrl.searchParams.get('page');
+    const hasNextPage = status === 'open' && page === '1';
+
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      json: async () => ({
+        ndrs: [{ awb: `${status}-${page}` }],
+        next_page: hasNextPage ? 2 : null
+      })
+    };
+  };
+
+  try {
+    const shipments = await tmsClient.getNdrs('all');
+
+    assert.deepEqual(shipments.map(({ awb }) => awb), [
+      'open-1',
+      'open-2',
+      'closed-1'
+    ]);
+    assert.deepEqual(
+      requests.map(({ url }) => {
+        const requestUrl = new URL(url);
+        return [
+          requestUrl.searchParams.get('status'),
+          requestUrl.searchParams.get('page'),
+          requestUrl.searchParams.get('per_page')
+        ];
+      }),
+      [
+        ['open', '1', '50'],
+        ['open', '2', '50'],
+        ['closed', '1', '50']
+      ]
+    );
+    assert.ok(requests.every(
+      ({ options }) => options.headers.Authorization === `Bearer ${apiKey}`
+    ));
   } finally {
     if (previousApiKey === undefined) {
       delete process.env.TMS_API_KEY;

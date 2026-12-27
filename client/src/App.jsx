@@ -39,6 +39,7 @@ const statusMap = {
 };
 
 function formatShipment(s) {
+  const address = s.address ?? {};
   const timeline = Array.isArray(s.timeline)
     ? s.timeline.map((event) => {
         if (typeof event === 'string') {
@@ -64,16 +65,41 @@ function formatShipment(s) {
     customer: s.customer_name || 'Unknown customer',
     phone: s.phone || 'Not available',
     city: s.address?.city || '',
+    address,
     language: s.language || 'English',
     reason: s.reason || s.reason_code || 'Delivery failed',
     code: s.reason_code || '',
     payment: s.payment_mode || 'COD',
+    nextAttempt: s.next_attempt ?? s.reattempt ?? null,
     status: statusMap[s.status] || s.status || 'NDR Open',
     assignedToHuman: Boolean(s.assigned_to_human),
     conversationCount: Number(s.conversation_count) || 0,
     messages: Array.isArray(s.messages) ? s.messages : [],
     timeline
   };
+}
+
+function displayAddress(address) {
+  if (typeof address === 'string') return address || 'Not available';
+  if (!address || typeof address !== 'object') return 'Not available';
+
+  const parts = ['line1', 'landmark', 'city', 'pincode']
+    .map((field) => address[field])
+    .filter((value) => value !== null && value !== undefined && String(value).trim())
+    .map((value) => String(value).trim());
+  return parts.join(', ') || 'Not available';
+}
+
+function displayNextAttempt(nextAttempt) {
+  if (nextAttempt === null || nextAttempt === undefined || nextAttempt === '') {
+    return 'Not scheduled';
+  }
+  if (typeof nextAttempt !== 'object') return String(nextAttempt);
+
+  const parts = [nextAttempt.date, nextAttempt.slot]
+    .filter((value) => value !== null && value !== undefined && String(value).trim())
+    .map((value) => String(value).trim());
+  return parts.join(' · ') || JSON.stringify(nextAttempt);
 }
 
 function formatDuration(milliseconds) {
@@ -110,12 +136,14 @@ export default function App() {
       setError('');
 
       const response = await fetch(API_URL);
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        throw new Error(`Server returned ${response.status}`);
+        const serverError = [data.error, data.details]
+          .filter((message) => typeof message === 'string' && message.trim())
+          .join(': ');
+        throw new Error(serverError || `Server returned ${response.status}`);
       }
-
-      const data = await response.json();
 
       const rows = Array.isArray(data)
         ? data
@@ -769,9 +797,11 @@ export default function App() {
                       ['Customer', selected.customer],
                       ['Phone', selected.phone],
                       ['City', selected.city],
+                      ['Address', displayAddress(selected.address)],
                       ['Language', selected.language],
                       ['Failure reason', selected.reason],
-                      ['Payment mode', selected.payment]
+                      ['Payment mode', selected.payment],
+                      ['Next attempt', displayNextAttempt(selected.nextAttempt)]
                     ].map(([label, value]) => (
                       <div key={label}>
                         <div style={{ fontSize: 11, color: '#8993a4' }}>
