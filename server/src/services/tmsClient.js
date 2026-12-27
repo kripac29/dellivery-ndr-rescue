@@ -178,18 +178,6 @@ export const tmsClient = {
     );
   },
 
-  recordEvent(awb, event, details, idempotencyKey, apiKey) {
-    return request(
-      `/v1/shipments/${encodeURIComponent(awb)}/events`,
-      {
-        method: 'POST',
-        body: { event, details },
-        idempotencyKey,
-        apiKey
-      }
-    );
-  },
-
   setHumanTakeover(awb, active, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/takeover`,

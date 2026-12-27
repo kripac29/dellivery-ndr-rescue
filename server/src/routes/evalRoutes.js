@@ -249,6 +249,25 @@ function ensureTmsActionSucceeded(result, action) {
   }
 }
 
+function recordConversationTimelineEvent(shipment, event, details = {}) {
+  const descriptions = {
+    CUSTOMER_CONTACTED: 'Customer contacted about the failed delivery',
+    CONVERSATION_STARTED: 'Delivery rescue conversation started'
+  };
+
+  try {
+    if (!Array.isArray(shipment.timeline)) shipment.timeline = [];
+    shipment.timeline.push({
+      event,
+      description: descriptions[event] || event,
+      details,
+      timestamp: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error(`[Eval] Optional timeline event ${event} could not be recorded:`, error.message);
+  }
+}
+
 function safeErrorMessage(error, apiKey) {
   const message = error?.message || 'An unexpected error occurred';
   return apiKey ? message.split(apiKey).join('[REDACTED]') : message;
@@ -418,28 +437,9 @@ router.post('/conversations', async (req, res) => {
     const language = languageKey(shipment.language);
     const conversationId = randomUUID();
 
-    if (typeof tmsService.recordEvent !== 'function') {
-      return res.status(501).json({
-        error: 'Conversation timeline events are not supported by the configured TMS service.'
-      });
-    }
+    recordConversationTimelineEvent(shipment, 'CUSTOMER_CONTACTED', { channel: 'whatsapp' });
+    recordConversationTimelineEvent(shipment, 'CONVERSATION_STARTED');
 
-    const contacted = await tmsService.recordEvent(
-      cleanAwb,
-      'CUSTOMER_CONTACTED',
-      { channel: 'whatsapp' },
-      `eval-${conversationId}-customer-contacted`,
-      tms_api_key
-    );
-    ensureTmsActionSucceeded(contacted, 'customer contact event');
-    const started = await tmsService.recordEvent(
-      cleanAwb,
-      'CONVERSATION_STARTED',
-      {},
-      `eval-${conversationId}-conversation-started`,
-      tms_api_key
-    );
-    ensureTmsActionSucceeded(started, 'conversation start event');
     if (shipment.assigned_to_human) {
       return res.status(409).json({
         error: 'This shipment is assigned to a human operator; automated conversations are paused.'

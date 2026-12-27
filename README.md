@@ -329,7 +329,7 @@ This application is suitable for a single-instance challenge/demo, not durable m
 * Webhook message-deduplication IDs are also process-local and reset on restart.
 * Storefront orders/sessions/webhook logs are persisted to `server/src/data/db.json`, but Render's local filesystem is ephemeral unless a persistent disk is configured. There is no shared database adapter, so multiple instances can diverge even with a disk.
 * Rate-limit counters are in memory and are not shared across instances.
-* Live TMS conversation events and human takeover use the `/v1/shipments/{awb}/events` and `/v1/shipments/{awb}/takeover` endpoints. Confirm those endpoints are enabled by your TMS provider before using these operations in a live deployment.
+* Conversation contact/start events are retained in the application's in-memory shipment timeline and are not written to the hosted TMS. Human takeover still uses the `/v1/shipments/{awb}/takeover` endpoint; confirm that operation is enabled by your TMS provider before using it in a live deployment.
 
 Use one backend instance for the challenge deployment. Before relying on durable conversations, horizontal scaling, or production order persistence, move conversation state, TMS mock data, file storage, and rate-limit state to appropriate shared durable services.
 

@@ -153,9 +153,11 @@ test('conversation validation and address correction write back only after valid
 test('evaluator API key is used throughout a conversation and is not returned', async () => {
   const apiKey = 'evaluator-secret-key';
   const previousEnvironmentKey = process.env.TMS_API_KEY;
-  const methods = ['getShipment', 'recordEvent', 'checkPincode', 'updateAddress'];
+  const methods = ['getShipment', 'checkPincode', 'updateAddress'];
   const originals = Object.fromEntries(methods.map((method) => [method, tmsService[method]]));
+  const originalRecordEvent = tmsService.recordEvent;
   const calls = [];
+  let recordEventCalls = 0;
 
   process.env.TMS_API_KEY = 'environment-secret-key';
   for (const method of methods) {
@@ -164,9 +166,19 @@ test('evaluator API key is used throughout a conversation and is not returned', 
       return originals[method](...args);
     };
   }
+  tmsService.recordEvent = () => {
+    recordEventCalls += 1;
+    throw new Error('Unknown action');
+  };
 
   try {
+    const shipment = await originals.getShipment('DLV10002');
+    const timelineLengthBeforeStart = shipment.timeline.length;
     const conversation = await startConversation('DLV10002', apiKey);
+    assert.deepEqual(
+      shipment.timeline.slice(timelineLengthBeforeStart).map((event) => event.event),
+      ['CUSTOMER_CONTACTED', 'CONVERSATION_STARTED']
+    );
     await sendMessage(conversation.conversation_id, 'yes');
     await sendMessage(conversation.conversation_id, 'Flat 9, Main Road');
     await sendMessage(conversation.conversation_id, 'Near Metro');
@@ -176,10 +188,7 @@ test('evaluator API key is used throughout a conversation and is not returned', 
 
     assert.equal(writeBack.status, 200);
     assert.ok(calls.some(({ method, args }) => method === 'getShipment' && args[1] === apiKey));
-    assert.equal(
-      calls.filter(({ method, args }) => method === 'recordEvent' && args[4] === apiKey).length,
-      2
-    );
+    assert.equal(recordEventCalls, 0);
     assert.ok(calls.some(({ method, args }) => method === 'checkPincode' && args[1] === apiKey));
     assert.ok(calls.some(({ method, args }) => method === 'updateAddress' && args[3] === apiKey));
     assert.ok(calls.every(({ args }) => !args.includes('environment-secret-key')));
@@ -190,10 +199,7 @@ test('evaluator API key is used throughout a conversation and is not returned', 
     assert.ok(noFallbackConversation.conversation_id);
     const noFallbackCalls = calls.slice(callsBeforeNoFallbackStart);
     assert.ok(noFallbackCalls.some(({ method, args }) => method === 'getShipment' && args[1] === apiKey));
-    assert.equal(
-      noFallbackCalls.filter(({ method, args }) => method === 'recordEvent' && args[4] === apiKey).length,
-      2
-    );
+    assert.equal(recordEventCalls, 0);
     process.env.TMS_API_KEY = 'environment-secret-key';
 
     const history = await request(`/api/eval/conversations/${conversation.conversation_id}`);
@@ -222,10 +228,59 @@ test('evaluator API key is used throughout a conversation and is not returned', 
     for (const method of methods) {
       tmsService[method] = originals[method];
     }
+    tmsService.recordEvent = originalRecordEvent;
     if (previousEnvironmentKey === undefined) {
       delete process.env.TMS_API_KEY;
     } else {
       process.env.TMS_API_KEY = previousEnvironmentKey;
+    }
+  }
+});
+
+test('conversation starts when optional internal timeline logging fails', async () => {
+  const previousApiKey = process.env.TMS_API_KEY;
+  const originalGetShipment = tmsService.getShipment;
+  const originalRecordEvent = tmsService.recordEvent;
+  const originalConsoleError = console.error;
+  const apiKey = 'request-only-key';
+  const loggedErrors = [];
+  let recordEventCalls = 0;
+  let receivedApiKey;
+
+  delete process.env.TMS_API_KEY;
+  tmsService.getShipment = async (awb, suppliedKey) => {
+    receivedApiKey = suppliedKey;
+    const shipment = await originalGetShipment(awb, suppliedKey);
+    return Object.freeze({
+      ...shipment,
+      timeline: Object.freeze([])
+    });
+  };
+  tmsService.recordEvent = () => {
+    recordEventCalls += 1;
+    throw new Error('Unknown action');
+  };
+  console.error = (...args) => loggedErrors.push(args.join(' '));
+
+  try {
+    const response = await request('/api/eval/conversations', {
+      method: 'POST',
+      body: JSON.stringify({ awb: 'DLV10001', tms_api_key: apiKey })
+    });
+
+    assert.equal(response.status, 200);
+    assert.deepEqual(Object.keys(response.data).sort(), ['conversation_id', 'messages']);
+    assert.equal(receivedApiKey, apiKey);
+    assert.equal(recordEventCalls, 0);
+    assert.equal(loggedErrors.length, 2);
+  } finally {
+    tmsService.getShipment = originalGetShipment;
+    tmsService.recordEvent = originalRecordEvent;
+    console.error = originalConsoleError;
+    if (previousApiKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousApiKey;
     }
   }
 });
