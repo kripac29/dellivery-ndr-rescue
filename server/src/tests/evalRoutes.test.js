@@ -35,10 +35,10 @@ async function request(path, options = {}) {
   return { status: response.status, data: await response.json() };
 }
 
-async function startConversation(awb) {
+async function startConversation(awb, apiKey = 'mock-key') {
   const response = await request('/api/eval/conversations', {
     method: 'POST',
-    body: JSON.stringify({ awb, tms_api_key: 'mock-key' })
+    body: JSON.stringify({ awb, tms_api_key: apiKey })
   });
   assert.equal(response.status, 200);
   assert.ok(response.data.conversation_id);
@@ -143,6 +143,74 @@ test('conversation validation and address correction write back only after valid
   const history = await request(`/api/eval/conversations/${conversation.conversation_id}`);
   assert.equal(history.data.awb, 'DLV10002');
   assert.ok(history.data.messages.some((message) => message.sender === 'customer' && message.text === 'confirm'));
+});
+
+test('evaluator API key is used throughout a conversation and is not returned', async () => {
+  const apiKey = 'evaluator-secret-key';
+  const previousEnvironmentKey = process.env.TMS_API_KEY;
+  const methods = ['getShipment', 'recordEvent', 'checkPincode', 'updateAddress'];
+  const originals = Object.fromEntries(methods.map((method) => [method, tmsService[method]]));
+  const calls = [];
+
+  process.env.TMS_API_KEY = 'environment-secret-key';
+  for (const method of methods) {
+    tmsService[method] = (...args) => {
+      calls.push({ method, args });
+      return originals[method](...args);
+    };
+  }
+
+  try {
+    const conversation = await startConversation('DLV10002', apiKey);
+    await sendMessage(conversation.conversation_id, 'yes');
+    await sendMessage(conversation.conversation_id, 'Flat 9, Main Road');
+    await sendMessage(conversation.conversation_id, 'Near Metro');
+    await sendMessage(conversation.conversation_id, 'Hyderabad');
+    await sendMessage(conversation.conversation_id, '500034');
+    const writeBack = await sendMessage(conversation.conversation_id, 'confirm');
+
+    assert.equal(writeBack.status, 200);
+    assert.ok(calls.some(({ method, args }) => method === 'getShipment' && args[1] === apiKey));
+    assert.equal(
+      calls.filter(({ method, args }) => method === 'recordEvent' && args[4] === apiKey).length,
+      2
+    );
+    assert.ok(calls.some(({ method, args }) => method === 'checkPincode' && args[1] === apiKey));
+    assert.ok(calls.some(({ method, args }) => method === 'updateAddress' && args[3] === apiKey));
+    assert.ok(calls.every(({ args }) => !args.includes('environment-secret-key')));
+
+    const history = await request(`/api/eval/conversations/${conversation.conversation_id}`);
+    const dashboard = await request('/api/eval/dashboard/shipments');
+    assert.equal(JSON.stringify(history.data).includes(apiKey), false);
+    assert.equal(JSON.stringify(dashboard.data).includes(apiKey), false);
+
+    const originalConsoleError = console.error;
+    const loggedErrors = [];
+    console.error = (...args) => loggedErrors.push(args.join(' '));
+    tmsService.getShipment = async (_awb, suppliedKey) => {
+      throw new Error(`Upstream echoed ${suppliedKey}`);
+    };
+    try {
+      const failedStart = await request('/api/eval/conversations', {
+        method: 'POST',
+        body: JSON.stringify({ awb: 'DLV10002', tms_api_key: apiKey })
+      });
+      assert.equal(failedStart.status, 500);
+      assert.equal(JSON.stringify(failedStart.data).includes(apiKey), false);
+      assert.equal(JSON.stringify(loggedErrors).includes(apiKey), false);
+    } finally {
+      console.error = originalConsoleError;
+    }
+  } finally {
+    for (const method of methods) {
+      tmsService[method] = originals[method];
+    }
+    if (previousEnvironmentKey === undefined) {
+      delete process.env.TMS_API_KEY;
+    } else {
+      process.env.TMS_API_KEY = previousEnvironmentKey;
+    }
+  }
 });
 
 test('refused Tamil customer can confirm RTO; unsupported choice does not write to TMS', async () => {

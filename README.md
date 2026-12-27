@@ -309,7 +309,7 @@ Set these on the backend only unless noted. Templates: [`server/.env.example`](s
 | `EVAL_REMINDER_DELAY_MS` | Optional | One-time in-memory evaluation reminder delay in milliseconds; defaults to one hour. |
 | `VITE_API_BASE_URL` | Always in Vercel | Public Render API origin; frontend build-time setting, not a secret. Leave blank locally to use the Vite proxy. |
 
-For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint and credential. The existing evaluation start request still requires its `tms_api_key` field for compatibility; the frontend sends only its mock placeholder, never the server's `TMS_API_KEY`.
+For a challenge/demo deployment, use `TMS_MODE=mock` unless you have a real TMS endpoint and credential. Evaluation conversation requests require `tms_api_key`; live TMS requests use that credential for the conversation, while mock mode preserves the in-memory mock behavior. The key remains server-side and is not included in conversation history or dashboard responses.
 
 ### Post-deployment checks
 
@@ -327,7 +327,7 @@ This application is suitable for a single-instance challenge/demo, not durable m
 * Webhook message-deduplication IDs are also process-local and reset on restart.
 * Storefront orders/sessions/webhook logs are persisted to `server/src/data/db.json`, but Render's local filesystem is ephemeral unless a persistent disk is configured. There is no shared database adapter, so multiple instances can diverge even with a disk.
 * Rate-limit counters are in memory and are not shared across instances.
-* The live TMS adapter currently lacks the `recordEvent` and `setHumanTakeover` methods required by evaluation conversation start and takeover routes. Those requests return `501` in `TMS_MODE=live`; use `TMS_MODE=mock` for the complete challenge evaluation workflow until the live TMS API contract for those operations is implemented.
+* Live TMS conversation events and human takeover use the `/v1/shipments/{awb}/events` and `/v1/shipments/{awb}/takeover` endpoints. Confirm those endpoints are enabled by your TMS provider before using these operations in a live deployment.
 
 Use one backend instance for the challenge deployment. Before relying on durable conversations, horizontal scaling, or production order persistence, move conversation state, TMS mock data, file storage, and rate-limit state to appropriate shared durable services.
 

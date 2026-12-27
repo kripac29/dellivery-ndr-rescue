@@ -2,8 +2,6 @@
 const BASE_URL =
   (process.env.TMS_BASE_URL || 'https://d2fx6o52qv8n2b.cloudfront.net').replace(/\/+$/, '');
 
-const API_KEY = process.env.TMS_API_KEY;
-
 const MIN_REQUEST_INTERVAL = 2100;
 let lastRequestTime = 0;
 
@@ -19,7 +17,8 @@ async function waitForRateLimit() {
 }
 
 async function request(path, options = {}) {
-  if (!API_KEY) {
+  const apiKey = options.apiKey ?? process.env.TMS_API_KEY;
+  if (!apiKey) {
     throw new Error('TMS_API_KEY is not configured');
   }
 
@@ -30,7 +29,7 @@ async function request(path, options = {}) {
   } = options;
 
   const headers = {
-    Authorization: `Bearer ${API_KEY}`,
+    Authorization: `Bearer ${apiKey}`,
     'Content-Type': 'application/json'
   };
 
@@ -90,13 +89,14 @@ async function request(path, options = {}) {
 }
 
 export const tmsClient = {
-  async getNdrs(status = 'open') {
+  async getNdrs(status = 'open', apiKey) {
     const results = [];
     let page = 1;
 
     while (true) {
       const data = await request(
-        `/v1/ndr?status=${status}&page=${page}&per_page=50`
+        `/v1/ndr?status=${status}&page=${page}&per_page=50`,
+        { apiKey }
       );
 
       const events = data.ndrs || data.events || data.data || [];
@@ -110,78 +110,108 @@ export const tmsClient = {
     return results;
   },
 
-  getNdrByAwb(awb) {
-    return request(`/v1/ndr?awb=${encodeURIComponent(awb)}`);
+  getNdrByAwb(awb, apiKey) {
+    return request(`/v1/ndr?awb=${encodeURIComponent(awb)}`, { apiKey });
   },
 
-  getShipment(awb) {
-    return request(`/v1/shipments/${encodeURIComponent(awb)}`);
+  getShipment(awb, apiKey) {
+    return request(`/v1/shipments/${encodeURIComponent(awb)}`, { apiKey });
   },
 
-  scheduleReattempt(awb, details, idempotencyKey) {
+  scheduleReattempt(awb, details, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/reattempt`,
       {
         method: 'POST',
         body: details,
-        idempotencyKey
+        idempotencyKey,
+        apiKey
       }
     );
   },
 
-  updateAddress(awb, details, idempotencyKey) {
+  updateAddress(awb, details, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/address`,
       {
         method: 'POST',
         body: details,
-        idempotencyKey
+        idempotencyKey,
+        apiKey
       }
     );
   },
 
-  switchToPrepaid(awb, idempotencyKey) {
+  switchToPrepaid(awb, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/payment-mode`,
       {
         method: 'POST',
         body: { mode: 'prepaid' },
-        idempotencyKey
+        idempotencyKey,
+        apiKey
       }
     );
   },
 
-  confirmRto(awb, reason, idempotencyKey) {
+  confirmRto(awb, reason, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/rto`,
       {
         method: 'POST',
         body: { reason },
-        idempotencyKey
+        idempotencyKey,
+        apiKey
       }
     );
   },
 
-  optOut(awb, idempotencyKey) {
+  optOut(awb, idempotencyKey, apiKey) {
     return request(
       `/v1/shipments/${encodeURIComponent(awb)}/opt-out`,
       {
         method: 'POST',
         body: {},
-        idempotencyKey
+        idempotencyKey,
+        apiKey
       }
     );
   },
 
-  checkPincode(pincode) {
-    return request(`/v1/pincodes/${encodeURIComponent(pincode)}`);
+  recordEvent(awb, event, details, idempotencyKey, apiKey) {
+    return request(
+      `/v1/shipments/${encodeURIComponent(awb)}/events`,
+      {
+        method: 'POST',
+        body: { event, details },
+        idempotencyKey,
+        apiKey
+      }
+    );
   },
 
-  registerWebhook(url) {
+  setHumanTakeover(awb, active, idempotencyKey, apiKey) {
+    return request(
+      `/v1/shipments/${encodeURIComponent(awb)}/takeover`,
+      {
+        method: 'PATCH',
+        body: { active },
+        idempotencyKey,
+        apiKey
+      }
+    );
+  },
+
+  checkPincode(pincode, apiKey) {
+    return request(`/v1/pincodes/${encodeURIComponent(pincode)}`, { apiKey });
+  },
+
+  registerWebhook(url, apiKey) {
     return request('/v1/webhooks', {
       method: 'POST',
       body: { url },
-      idempotencyKey: `webhook-${url}`
+      idempotencyKey: `webhook-${url}`,
+      apiKey
     });
   }
 };

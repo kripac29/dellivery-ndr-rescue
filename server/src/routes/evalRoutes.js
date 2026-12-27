@@ -249,6 +249,11 @@ function ensureTmsActionSucceeded(result, action) {
   }
 }
 
+function safeErrorMessage(error, apiKey) {
+  const message = error?.message || 'An unexpected error occurred';
+  return apiKey ? message.split(apiKey).join('[REDACTED]') : message;
+}
+
 function validDate(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const date = new Date(`${value}T00:00:00Z`);
@@ -391,8 +396,10 @@ function reply(res, conversation, text) {
 }
 
 router.post('/conversations', async (req, res) => {
+  let apiKey;
   try {
     const { awb, tms_api_key } = req.body || {};
+    apiKey = tms_api_key;
 
     if (typeof awb !== 'string' || !awb.trim() || typeof tms_api_key !== 'string' || !tms_api_key.trim()) {
       return res.status(400).json({ error: 'awb and tms_api_key are required' });
@@ -400,7 +407,7 @@ router.post('/conversations', async (req, res) => {
 
     getReminderDelay();
     const cleanAwb = awb.trim();
-    const shipment = await tmsService.getShipment(cleanAwb);
+    const shipment = await tmsService.getShipment(cleanAwb, tms_api_key);
     if (shipment.assigned_to_human) {
       return res.status(409).json({
         error: 'This shipment is assigned to a human operator; automated conversations are paused.'
@@ -421,14 +428,16 @@ router.post('/conversations', async (req, res) => {
       cleanAwb,
       'CUSTOMER_CONTACTED',
       { channel: 'whatsapp' },
-      `eval-${conversationId}-customer-contacted`
+      `eval-${conversationId}-customer-contacted`,
+      tms_api_key
     );
     ensureTmsActionSucceeded(contacted, 'customer contact event');
     const started = await tmsService.recordEvent(
       cleanAwb,
       'CONVERSATION_STARTED',
       {},
-      `eval-${conversationId}-conversation-started`
+      `eval-${conversationId}-conversation-started`,
+      tms_api_key
     );
     ensureTmsActionSucceeded(started, 'conversation start event');
     if (shipment.assigned_to_human) {
@@ -451,6 +460,7 @@ router.post('/conversations', async (req, res) => {
       reminderTimer: null,
       createdAt: new Date().toISOString()
     };
+    Object.defineProperty(c, 'tmsApiKey', { value: tms_api_key });
 
     const greeting = getGreeting(shipment, language);
     addMessage(c, greeting);
@@ -463,14 +473,16 @@ router.post('/conversations', async (req, res) => {
     });
   } catch (error) {
     const notFound = error.message?.startsWith('Shipment not found:');
-    if (!notFound) console.error('[Eval] Start:', error);
-    return res.status(notFound ? 404 : 500).json({ error: error.message });
+    const message = safeErrorMessage(error, apiKey);
+    if (!notFound) console.error('[Eval] Start:', message);
+    return res.status(notFound ? 404 : 500).json({ error: message });
   }
 });
 
 router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) => {
+  let c;
   try {
-    const c = conversations.get(req.params.id);
+    c = conversations.get(req.params.id);
     const { text } = req.body || {};
 
     if (!c) return res.status(404).json({ error: 'Conversation not found' });
@@ -495,7 +507,7 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
     }
 
     if (isOptOut(originalMessage)) {
-      const result = await tmsService.optOut(c.awb, `optout-${c.id}`);
+      const result = await tmsService.optOut(c.awb, `optout-${c.id}`, c.tmsApiKey);
       ensureTmsActionSucceeded(result, 'opt-out');
       c.optedOut = true;
       c.state = 'closed';
@@ -560,7 +572,7 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
       if (!/^\d{6}$/.test(message)) {
         return reply(res, c, say(c, 'invalidPincode'));
       }
-      const serviceability = await tmsService.checkPincode(message);
+      const serviceability = await tmsService.checkPincode(message, c.tmsApiKey);
       if (typeof serviceability?.serviceable !== 'boolean') {
         throw new Error('TMS returned an invalid PIN-code serviceability response');
       }
@@ -597,7 +609,8 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
       const result = await tmsService.updateAddress(
         c.awb,
         c.newAddress,
-        `address-${c.id}`
+        `address-${c.id}`,
+        c.tmsApiKey
       );
       ensureTmsActionSucceeded(result, 'address update');
       c.state = 'resolved';
@@ -618,7 +631,12 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
 
     if (c.state === 'rto_confirm') {
       if (isConfirm(message)) {
-        const result = await tmsService.confirmRto(c.awb, 'Customer confirmed refusal', `rto-${c.id}`);
+        const result = await tmsService.confirmRto(
+          c.awb,
+          'Customer confirmed refusal',
+          `rto-${c.id}`,
+          c.tmsApiKey
+        );
         ensureTmsActionSucceeded(result, 'RTO confirmation');
         c.state = 'resolved';
         return reply(res, c, say(c, 'rtoDone'));
@@ -648,7 +666,7 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
 
     if (c.state === 'prepaid_offer') {
       if (isYes(message)) {
-        const result = await tmsService.switchToPrepaid(c.awb, `prepaid-${c.id}`);
+        const result = await tmsService.switchToPrepaid(c.awb, `prepaid-${c.id}`, c.tmsApiKey);
         ensureTmsActionSucceeded(result, 'prepaid conversion');
         c.state = 'resolved';
         return reply(res, c, say(c, 'prepaidDone'));
@@ -705,7 +723,8 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
           slot: c.reattemptSlot,
           note: 'Customer confirmed through delivery rescue agent'
         },
-        `reattempt-${c.id}`
+        `reattempt-${c.id}`,
+        c.tmsApiKey
       );
       ensureTmsActionSucceeded(result, 'delivery reattempt');
 
@@ -718,8 +737,9 @@ router.post('/conversations/:id/messages', ndrMessageLimiter, async (req, res) =
 
     return reply(res, c, say(c, 'fallback'));
   } catch (error) {
-    console.error('[Eval] Process message:', error);
-    return res.status(500).json({ error: error.message });
+    const message = safeErrorMessage(error, c?.tmsApiKey);
+    console.error('[Eval] Process message:', message);
+    return res.status(500).json({ error: message });
   }
 });
 
